@@ -34,11 +34,11 @@ wheels = [
 
 [[package]]
 name = "bashrun"
-version = "0.8.1"
+version = "0.8.2"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/23/55/9a0811fdafe13499c1ad6704bd35550bcb960ed021630df338726cfcbff2/bashrun-0.8.1.tar.gz", hash = "sha256:117b5c4d7971658cb206a476c23a762705b209a7523b9e7f3902660038e37e59", size = 31043, upload-time = "2026-10-11T22:07:09.86Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4f/2a/6768fc87dc5112704819c73a39a6c3eedf4905f606938d825102457b0fb5/bashrun-0.8.2.tar.gz", hash = "sha256:7a57236465937245d474f9c8d0efa5529304a63d3c54130be7a236f43ae466f4", size = 31184, upload-time = "2026-11-30T23:33:48.252Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f3/27/35d600831cd22b2c50d10d5529457af8199111c6f8b4e576ba8e9e68be29/bashrun-0.8.1-py3-none-any.whl", hash = "sha256:9fbf1bbbc0de76c17e7e4a762d1bc6109ac31b30dcdc91c34be2dcf238fa6329", size = 7796, upload-time = "2026-10-11T22:07:08.91Z" },
+    { url = "https://files.pythonhosted.org/packages/c3/9e/0b927fa358c5e9825b381ea18f23e5b1456f3c03fd0d286dd2cbff39d915/bashrun-0.8.2-py3-none-any.whl", hash = "sha256:8141b819967c0d8a0ba440b58c950ed02fa9daef782c451d0193a9d737d83448", size = 7675, upload-time = "2026-11-30T23:33:47.416Z" },
 ]
 
 [[package]]
@@ -65,7 +65,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "bashrun", specifier = ">=0.1.0" },
+    { name = "bashrun", specifier = ">=0.8.2" },
     { name = "build-artifact-registry", specifier = ">=0.2.2" },
     { name = "packaging", specifier = ">=24.1" },
     { name = "pydantic", specifier = ">=2.11.7" },
