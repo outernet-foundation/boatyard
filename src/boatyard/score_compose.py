@@ -27,7 +27,7 @@ from boatyard.models.config_file import (
 )
 from boatyard.models.lock_file import LockFile
 from boatyard.models.values_file import ValuesFile
-from boatyard.models.workload import PROBE_ADAPTER_ANNOTATION, LoadedWorkload
+from boatyard.models.workload import PROBE_ADAPTER_ANNOTATION, REPLICAS_ANNOTATION, LoadedWorkload
 from boatyard.paths import VALUES_FILE
 from boatyard.yaml import Yaml, load_yaml_model
 from boatyard.score import (
@@ -42,6 +42,7 @@ TOOL = "score-compose"
 
 HEALTHCHECK_TEMPLATE = "probe-adapter-healthchecks.tpl"
 RESTART_TEMPLATE = "restart.tpl"
+REPLICAS_TEMPLATE = "replicas.tpl"
 DOCKER_SOCKET_TEMPLATE = "docker-socket.tpl"
 GPU_COMPOSE_TEMPLATES = {"cuda": "gpu-cuda.tpl", "rocm": "gpu-rocm.tpl"}
 
@@ -75,6 +76,8 @@ class ComposeService(BaseModel):
     configs: list[ComposeConfigReference] | None = None
     image: str | None = None
     annotations: dict[str, str] | None = None
+    labels: dict[str, str] | None = None
+    deploy: ComposeDeploy | None = None
 
     @property
     def bind_volumes(self) -> list[BindVolume]:
@@ -125,6 +128,12 @@ class OtherVolume(BaseModel):
         if self.type == "bind":
             raise ValueError("a bind volume is missing its source or target")
         return self
+
+
+class ComposeDeploy(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    replicas: str | None = None
 
 
 class ComposeConfig(BaseModel):
@@ -188,6 +197,7 @@ def generate_compose(config: ConfigFile, lock: LockFile) -> list[Path]:
             templates=[
                 HEALTHCHECK_TEMPLATE,
                 RESTART_TEMPLATE,
+                REPLICAS_TEMPLATE,
                 DOCKER_SOCKET_TEMPLATE,
                 *(
                     GPU_COMPOSE_TEMPLATES[value]
@@ -201,6 +211,17 @@ def generate_compose(config: ConfigFile, lock: LockFile) -> list[Path]:
 
         # Parse the rendering into the typed document
         document = load_yaml_model(ComposeDocument, output_path)
+
+        # Materialize the replicas marker label into deploy.replicas: score-compose's
+        # typed output model refuses a non-int replicas value, so the label carries the
+        # marker and compose's own interpolation enforces the unset slot at up
+        for service in document.services.values():
+            marker = (service.labels or {}).get(REPLICAS_ANNOTATION)
+            if marker is None:
+                continue
+            if service.deploy is None:
+                service.deploy = ComposeDeploy()
+            service.deploy.replicas = marker
 
         # Attribute rendered container services to their owning workloads
         services_map: dict[str, tuple[ComposeService, LoadedWorkload | None, str]] = {
