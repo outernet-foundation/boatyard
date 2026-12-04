@@ -13,7 +13,11 @@ from boatyard.lock import resolve_remote_digest
 from boatyard.yaml import Yaml
 
 VAR_PATTERN = re.compile(r"\$\{([A-Z][A-Z0-9_]*)(:[?\-+][^}]*)?\}")
-STUB_VALUE = "publish-stub"
+# Placeholder substituted for unresolved ${VAR} slots during publish-time interpolation.
+# Compose casts the interpolated string against each field's schema type, and integer
+# fields such as deploy.replicas run it through strconv.Atoi, so the placeholder must
+# parse as every typed scalar, not merely be non-empty.
+STUB_VALUE = "0"
 
 
 class PublishedEntry(NamedTuple):
