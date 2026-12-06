@@ -309,6 +309,23 @@ class TestPublishComposeVerb:
         assert os.environ.get("LIVEKIT_API_KEY") == publish_compose.STUB_VALUE
         monkeypatch.delenv("LIVEKIT_API_KEY", raising=False)
 
+    def test_a_replicas_marker_label_survives_the_publish_stubs(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        self._write_tree(tmp_path)
+        artifact = tmp_path / "stack" / "generated" / "compose" / "compose.livekit-tier.yaml"
+        document = yaml.safe_load(artifact.read_text(encoding="utf-8"))
+        document["services"]["livekit-token"]["labels"] = {"boatyard/replicas": "${GPU_SLOTS:?err}"}
+        artifact.write_text(yaml.safe_dump(document, default_flow_style=False, sort_keys=False), encoding="utf-8")
+        recorder = self._invoke(monkeypatch, tmp_path)
+
+        result = runner.invoke(app, ["publish-compose"])
+
+        assert result.exit_code == 0, result.output
+        baked = yaml.safe_load(recorder.baked_snapshots["compose.livekit-tier.yaml"])
+        assert baked["services"]["livekit-token"]["labels"]["boatyard/replicas"] == "${GPU_SLOTS:?err}"
+        assert "deploy" not in baked["services"]["livekit-token"]
+        assert int(os.environ["GPU_SLOTS"]) >= 0
+        monkeypatch.delenv("GPU_SLOTS", raising=False)
+
     def test_appends_the_sha_to_digest_table_to_the_job_summary(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         self._write_tree(tmp_path)
         self._invoke(monkeypatch, tmp_path)

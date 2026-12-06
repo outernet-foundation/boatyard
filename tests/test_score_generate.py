@@ -642,6 +642,29 @@ def test_generate_compose_strips_the_workload_prefix_from_differing_container_na
     assert document["services"]["rathole-client"]["image"] == "ghcr.io/org/rathole-client:1"
 
 
+def test_the_replicas_marker_stays_a_string_label_and_never_materializes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    marker = "${GPU_SLOTS:?set the pool size}"
+    output = _generate_compose(
+        monkeypatch,
+        tmp_path,
+        "services:\n"
+        "  localizer-localizer:\n"
+        "    image: ghcr.io/org/localizer:1\n"
+        "    labels:\n"
+        f"      boatyard/replicas: {marker}\n",
+        workload="localizer",
+    )
+
+    text = output.read_text(encoding="utf-8")
+    document = yaml.safe_load(text)
+    service = document["services"]["localizer"]
+    assert service["labels"]["boatyard/replicas"] == marker
+    assert service.get("deploy", {}).get("replicas") is None
+    assert text.count(f"{marker}\n") == 1
+
+
 COMPOSE_WITH_BARRIER = (
     "services:\n"
     "  api-api:\n"
@@ -952,6 +975,7 @@ class TestRenderedNameClaims:
 SHIPPED_TEMPLATES = {
     "probe-adapter-healthchecks.tpl",
     "restart.tpl",
+    "replicas.tpl",
     "docker-socket.tpl",
     "gpu-cuda.tpl",
     "gpu-rocm.tpl",
@@ -1015,6 +1039,13 @@ def test_the_healthcheck_template_derives_its_timing_from_the_probe_annotation()
     assert "start_period: {{ $startPeriod }}s" in text
     assert "timeout: {{ $timeout }}s" in text
     assert "retries: {{ $retries }}" in text
+
+
+def test_the_replicas_template_digs_the_annotation_into_the_label() -> None:
+    text = (files("boatyard") / "score_patch_templates" / "replicas.tpl").read_text(encoding="utf-8")
+
+    assert 'dig "metadata" "annotations" "boatyard/replicas" "" $workload' in text
+    assert "services.{{ $workloadName }}-{{ $containerName }}.labels.boatyard/replicas" in text
 
 
 PROBE_TIMING_WORKLOAD = (
@@ -1185,7 +1216,7 @@ def test_barrier_pin_stays_unregistered_without_provisioner_services(
         },
     )
 
-    assert templates == [["probe-adapter-healthchecks.tpl", "restart.tpl", "docker-socket.tpl"]]
+    assert templates == [["probe-adapter-healthchecks.tpl", "restart.tpl", "replicas.tpl", "docker-socket.tpl"]]
 
 
 def test_provisioners_register_by_resource_type_closure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2606,7 +2637,7 @@ def test_adapted_probe_bearing_workloads_register_the_healthcheck_template(
         generated=API_SERVICE_RENDERING,
     )
 
-    assert templates == [["probe-adapter-healthchecks.tpl", "restart.tpl", "docker-socket.tpl"]]
+    assert templates == [["probe-adapter-healthchecks.tpl", "restart.tpl", "replicas.tpl", "docker-socket.tpl"]]
 
 
 def test_restart_values_outside_the_compose_enum_refuse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2633,7 +2664,26 @@ def test_restart_annotation_with_an_enum_value_passes(tmp_path: Path, monkeypatc
         },
     )
 
-    assert templates == [["probe-adapter-healthchecks.tpl", "restart.tpl", "docker-socket.tpl"]]
+    assert templates == [["probe-adapter-healthchecks.tpl", "restart.tpl", "replicas.tpl", "docker-socket.tpl"]]
+
+
+def test_replicas_values_outside_the_two_shapes_refuse() -> None:
+    for value in ("0", "-1", "1.5", "three", "${lowercase}", "${}", "$unclosed"):
+        with pytest.raises(ValidationError, match=r"must be a positive integer or a \$\{SLOT\}"):
+            parse_workload(
+                {"metadata": {"name": "api", "annotations": {"boatyard/replicas": value}}, "containers": {}},
+                "api.yaml",
+            )
+
+
+def test_replicas_annotation_with_a_count_or_slot_spelling_passes() -> None:
+    for value in ("3", "${GPU_SLOTS:-1}", "${REPLICAS}", "${GPU_SLOTS:?set the pool size}"):
+        document = parse_workload(
+            {"metadata": {"name": "api", "annotations": {"boatyard/replicas": value}}, "containers": {}},
+            "api.yaml",
+        )
+
+        assert document.metadata.annotations == {"boatyard/replicas": value}
 
 
 def test_bare_literal_workload_image_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2786,8 +2836,8 @@ def test_gpu_compose_templates_register_per_the_renderings_variant(
     templates = _compose_init_templates(monkeypatch, tmp_path, config, {}, {})
 
     assert templates == [
-        ["probe-adapter-healthchecks.tpl", "restart.tpl", "docker-socket.tpl", "gpu-cuda.tpl"],
-        ["probe-adapter-healthchecks.tpl", "restart.tpl", "docker-socket.tpl", "gpu-rocm.tpl"],
+        ["probe-adapter-healthchecks.tpl", "restart.tpl", "replicas.tpl", "docker-socket.tpl", "gpu-cuda.tpl"],
+        ["probe-adapter-healthchecks.tpl", "restart.tpl", "replicas.tpl", "docker-socket.tpl", "gpu-rocm.tpl"],
     ]
 
 

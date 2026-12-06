@@ -13,6 +13,7 @@ PROBE_ADAPTER_ANNOTATION = "boatyard/probe-adapter"
 PROBE_ADAPTERS = ("python-urllib", "bash-http")
 RESTART_ANNOTATION = "boatyard/restart"
 COMPOSE_RESTART_POLICIES = ("no", "always", "on-failure", "unless-stopped")
+REPLICAS_ANNOTATION = "boatyard/replicas"
 AUTOSTART_ANNOTATION = "boatyard/autostart"
 
 # Interchange labels carrying a resolved claim or publish set into the bundle-record extraction
@@ -43,6 +44,7 @@ STANZA_LABELS = (
     LISTENERS_LABEL,
     PROBE_ADAPTER_ANNOTATION,
     RESTART_ANNOTATION,
+    REPLICAS_ANNOTATION,
     AUTOSTART_ANNOTATION,
     GPU_ANNOTATION,
     DOCKER_SOCKET_ANNOTATION,
@@ -52,6 +54,7 @@ STANZA_LABELS = (
 SCALAR_ANNOTATIONS = (
     PROBE_ADAPTER_ANNOTATION,
     RESTART_ANNOTATION,
+    REPLICAS_ANNOTATION,
     AUTOSTART_ANNOTATION,
     GPU_ANNOTATION,
     DOCKER_SOCKET_ANNOTATION,
@@ -60,6 +63,10 @@ SCALAR_ANNOTATIONS = (
 ROUTE_PATH_PATTERN = re.compile(r"(?:/\*|/(?:[^/\s*]+(?:/[^/\s*]+)*)?(?:/\*)?)")
 
 LISTENER_NAME_PATTERN = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*")
+
+REPLICAS_COUNT_PATTERN = re.compile(r"[1-9][0-9]*")
+
+REPLICAS_SLOT_PATTERN = re.compile(r"\$\{[A-Z][A-Z0-9_]*(?:(?::-|:\?)[^{}]*)?\}")
 
 LISTENER_REFERENCE_PREFIX = "${listeners."
 
@@ -136,6 +143,17 @@ class WorkloadDocument(BaseModel):
             raise ValueError(
                 f"{RESTART_ANNOTATION} must be one of the compose restart policies "
                 f"{list(COMPOSE_RESTART_POLICIES)}, not {restart!r}"
+            )
+
+        replicas = annotations.get(REPLICAS_ANNOTATION)
+        if (
+            replicas is not None
+            and REPLICAS_COUNT_PATTERN.fullmatch(replicas) is None
+            and REPLICAS_SLOT_PATTERN.fullmatch(replicas) is None
+        ):
+            raise ValueError(
+                f"{REPLICAS_ANNOTATION} must be a positive integer or a ${{SLOT}} spelling with an optional "
+                f":-default or :?message, not {replicas!r}"
             )
 
         claim = self.boatyard.route if self.boatyard is not None else None

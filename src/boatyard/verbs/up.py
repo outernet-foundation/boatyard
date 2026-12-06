@@ -25,6 +25,7 @@ from boatyard.models.config_file import (
 )
 from boatyard.models.lock_file import LockFile
 from boatyard.models.values_file import ValuesFile
+from boatyard.models.workload import REPLICAS_SLOT_PATTERN
 from boatyard.paths import DEFAULT_CONFIG_PATH, LOCK_PATH, VALUES_FILE
 from boatyard.resolve import AssemblyPlan, BundleProject, GatewayPlan, resolve
 from boatyard.temp import quote_command_token
@@ -127,7 +128,7 @@ def _orchestrate_up(
         override_file = _materialize(
             materialized,
             "boatyard-override-",
-            render_override_document(shared_network_name, bundle, values, bundle.declared_ports),
+            render_override_document(shared_network_name, bundle, values, bundle.declared_ports, plan.env),
         )
         invocations.append(BundleInvocation(bundle=bundle, bundle_files=compose_files, override_file=override_file))
 
@@ -221,6 +222,7 @@ def render_override_document(
     bundle: BundleProject,
     values: ValuesFile,
     declared_ports: dict[str, list[tuple[int, int, str]]],
+    env: Mapping[str, str],
 ) -> str:
     # Hand-render the !reset spelling safe_dump cannot write
     lines = ["networks:", f"  {shared_network_name}:", "    external: true"]
@@ -237,6 +239,10 @@ def render_override_document(
         if ports:
             lines.append("    ports:")
             lines.extend(f"      - {_port_entry(port)}" for port in ports)
+        marker = bundle.replica_markers.get(service_name)
+        if marker is not None:
+            lines.append("    deploy:")
+            lines.append(f"      replicas: {resolve_replica_marker(marker, env)}")
         if service_name in bundle.container_names:
             lines.append("    container_name: !reset null")
     return "\n".join(lines) + "\n"
@@ -265,6 +271,22 @@ def _port_entry(port: PublishedPort) -> str:
     if port.host_ip is not None:
         fields.append(f"host_ip: {port.host_ip}")
     return "{" + ", ".join(fields) + "}"
+
+
+def resolve_replica_marker(marker: str, env: Mapping[str, str]) -> str:
+    # A bare count rides through; a slot marker resolves against the env table the per-run
+    # dotenv writes, raising the marker's own message when the value is absent
+    if REPLICAS_SLOT_PATTERN.fullmatch(marker) is None:
+        return marker
+    name, _separator, tail = marker[2:-1].partition(":")
+    value = env.get(name)
+    if value:
+        return value
+    if tail.startswith("-"):
+        return tail[1:]
+    if tail.startswith("?"):
+        raise ValueError(tail[1:])
+    raise ValueError(f"{name} is not set in boatyard.values.yaml")
 
 
 def render_gateway_document(plan: AssemblyPlan, auth_entries: set[str]) -> str:

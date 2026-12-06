@@ -42,6 +42,7 @@ TOOL = "score-compose"
 
 HEALTHCHECK_TEMPLATE = "probe-adapter-healthchecks.tpl"
 RESTART_TEMPLATE = "restart.tpl"
+REPLICAS_TEMPLATE = "replicas.tpl"
 DOCKER_SOCKET_TEMPLATE = "docker-socket.tpl"
 GPU_COMPOSE_TEMPLATES = {"cuda": "gpu-cuda.tpl", "rocm": "gpu-rocm.tpl"}
 
@@ -75,6 +76,7 @@ class ComposeService(BaseModel):
     configs: list[ComposeConfigReference] | None = None
     image: str | None = None
     annotations: dict[str, str] | None = None
+    labels: dict[str, str] | None = None
 
     @property
     def bind_volumes(self) -> list[BindVolume]:
@@ -188,6 +190,7 @@ def generate_compose(config: ConfigFile, lock: LockFile) -> list[Path]:
             templates=[
                 HEALTHCHECK_TEMPLATE,
                 RESTART_TEMPLATE,
+                REPLICAS_TEMPLATE,
                 DOCKER_SOCKET_TEMPLATE,
                 *(
                     GPU_COMPOSE_TEMPLATES[value]
