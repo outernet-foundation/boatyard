@@ -1144,6 +1144,26 @@ def test_extract_bundle_records_parses_the_publish_label_into_port_records() -> 
     ]
 
 
+def test_extract_bundle_records_collects_the_replicas_marker_labels() -> None:
+    from boatyard.lock import extract_bundle_records
+
+    text = (
+        "services:\n"
+        "  localizer:\n"
+        "    image: demo/localizer:1\n"
+        "    labels:\n"
+        "      boatyard/replicas: ${GPU_SLOTS:?set the pool size}\n"
+        "  worker:\n"
+        "    image: demo/worker:1\n"
+        "    labels:\n"
+        "      boatyard/replicas: 3\n"
+    )
+
+    records = extract_bundle_records([text])
+
+    assert records.replica_markers == {"localizer": "${GPU_SLOTS:?set the pool size}", "worker": "3"}
+
+
 def test_extract_bundle_records_parses_the_listeners_label_into_inventories() -> None:
     from boatyard.lock import extract_bundle_records
 

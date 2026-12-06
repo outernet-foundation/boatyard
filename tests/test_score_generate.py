@@ -642,7 +642,7 @@ def test_generate_compose_strips_the_workload_prefix_from_differing_container_na
     assert document["services"]["rathole-client"]["image"] == "ghcr.io/org/rathole-client:1"
 
 
-def test_the_replicas_marker_label_materializes_into_deploy_replicas(
+def test_the_replicas_marker_stays_a_string_label_and_never_materializes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     marker = "${GPU_SLOTS:?set the pool size}"
@@ -661,8 +661,8 @@ def test_the_replicas_marker_label_materializes_into_deploy_replicas(
     document = yaml.safe_load(text)
     service = document["services"]["localizer"]
     assert service["labels"]["boatyard/replicas"] == marker
-    assert service["deploy"]["replicas"] == marker
-    assert text.count(f"{marker}\n") == 2
+    assert service.get("deploy", {}).get("replicas") is None
+    assert text.count(f"{marker}\n") == 1
 
 
 COMPOSE_WITH_BARRIER = (

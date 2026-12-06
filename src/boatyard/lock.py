@@ -34,6 +34,7 @@ from boatyard.models.workload import (
     AUTOSTART_ANNOTATION,
     LISTENERS_LABEL,
     PUBLISH_PORT_LABEL,
+    REPLICAS_ANNOTATION,
     ROUTE_PATH_LABEL,
     ROUTE_PATH_PATTERN,
     ROUTE_PORT_LABEL,
@@ -109,6 +110,7 @@ class BundleRecords(NamedTuple):
     held_services: list[str]
     declared_ports: dict[str, list[tuple[int, int, str]]]
     listeners: dict[str, dict[str, int]]
+    replica_markers: dict[str, str]
 
 
 def relock(config: ConfigFile, *, upgrade: bool = False, check: bool = False) -> LockFile:
@@ -148,6 +150,7 @@ def relock(config: ConfigFile, *, upgrade: bool = False, check: bool = False) ->
             held_services=records.held_services,
             declared_ports=records.declared_ports,
             listeners=records.listeners,
+            replica_markers=records.replica_markers,
         )
 
     # Refuse committed entries for local base_images keys
@@ -287,10 +290,14 @@ def extract_bundle_records(texts: list[str]) -> BundleRecords:
     routes: list[Route] = []
     ports: list[PublishedPort] = []
     listeners: dict[str, dict[str, int]] = {}
+    replica_markers: dict[str, str] = {}
     route_owners: dict[str, str] = {}
     for service_name, _stanza, service_annotations in stanzas:
         if service_annotations.get(AUTOSTART_ANNOTATION) == "false":
             held_services.add(service_name)
+        marker = service_annotations.get(REPLICAS_ANNOTATION)
+        if marker is not None:
+            replica_markers[service_name] = marker
         unknown = sorted(key for key in service_annotations if key.startswith("boatyard/") and key not in STANZA_LABELS)
         if unknown:
             raise ValueError(
@@ -356,6 +363,7 @@ def extract_bundle_records(texts: list[str]) -> BundleRecords:
         held_services=sorted(held_services),
         declared_ports=declared_ports,
         listeners=listeners,
+        replica_markers=replica_markers,
     )
 
 

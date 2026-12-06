@@ -514,6 +514,68 @@ class TestOverrideDocument:
         [override] = spy.override_documents
         assert override["services"]["livekit"]["container_name"] is None
 
+    def test_replica_markers_resolve_into_the_override_document(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_edge_tree(tmp_path, monkeypatch, [])
+        lock = yaml.safe_load((tmp_path / LOCK_PATH).read_text(encoding="utf-8"))
+        lock["bundles"]["LIVEKIT_BUNDLE"]["replica_markers"] = {"livekit": "${GPU_SLOTS:?set the pool size}"}
+        lock["bundles"]["LIVEKIT_BUNDLE"]["slots"] = {"GPU_SLOTS": {"required": True}}
+        (tmp_path / LOCK_PATH).write_text(yaml.safe_dump(lock), encoding="utf-8")
+        values = yaml.safe_load((tmp_path / "boatyard.values.yaml").read_text(encoding="utf-8"))
+        values["values"] = {"GPU_SLOTS": "4"}
+        (tmp_path / "boatyard.values.yaml").write_text(yaml.safe_dump(values), encoding="utf-8")
+        spy = UpSpy()
+        monkeypatch.setattr(up, "bash", spy.run)
+        monkeypatch.setattr(up, "bash_check", _bash_check_true)
+        monkeypatch.setattr(up, "install_crane", lambda: None)
+        monkeypatch.setattr(up, "install_compose", lambda: None)
+        monkeypatch.setattr(up, "OciArtifactManifest", StubArtifacts({LIVEKIT_PINNED: [LIVEKIT_TEXT]}))
+
+        result = runner.invoke(app, ["up"])
+
+        assert result.exit_code == 0, result.output
+        [override] = spy.override_documents
+        assert override["services"]["livekit"]["deploy"] == {"replicas": 4}
+
+    def test_a_replica_marker_without_its_value_refuses(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        _write_edge_tree(tmp_path, monkeypatch, [])
+        lock = yaml.safe_load((tmp_path / LOCK_PATH).read_text(encoding="utf-8"))
+        lock["bundles"]["LIVEKIT_BUNDLE"]["replica_markers"] = {"livekit": "${GPU_SLOTS:?set the pool size}"}
+        lock["bundles"]["LIVEKIT_BUNDLE"]["slots"] = {"GPU_SLOTS": {"required": True}}
+        (tmp_path / LOCK_PATH).write_text(yaml.safe_dump(lock), encoding="utf-8")
+        spy = UpSpy()
+        monkeypatch.setattr(up, "bash", spy.run)
+        monkeypatch.setattr(up, "bash_check", _bash_check_true)
+        monkeypatch.setattr(up, "install_crane", lambda: None)
+        monkeypatch.setattr(up, "install_compose", lambda: None)
+        monkeypatch.setattr(up, "OciArtifactManifest", StubArtifacts({LIVEKIT_PINNED: [LIVEKIT_TEXT]}))
+
+        result = runner.invoke(app, ["up"])
+
+        assert result.exit_code != 0
+        assert isinstance(result.exception, ValueError)
+        assert "requires ['GPU_SLOTS']" in str(result.exception)
+
+
+class TestResolveReplicaMarker:
+    def test_a_bare_count_rides_through(self) -> None:
+        assert up.resolve_replica_marker("3", {"GPU_SLOTS": "4"}) == "3"
+
+    def test_a_slot_marker_resolves_against_the_env(self) -> None:
+        assert up.resolve_replica_marker("${GPU_SLOTS}", {"GPU_SLOTS": "4"}) == "4"
+
+    def test_a_default_applies_when_the_value_is_absent(self) -> None:
+        assert up.resolve_replica_marker("${GPU_SLOTS:-1}", {}) == "1"
+
+    def test_the_marker_message_raises_when_the_value_is_absent(self) -> None:
+        with pytest.raises(ValueError, match="set the pool size"):
+            up.resolve_replica_marker("${GPU_SLOTS:?set the pool size}", {})
+
+    def test_a_bare_marker_refuses_when_the_value_is_absent(self) -> None:
+        with pytest.raises(ValueError, match=r"GPU_SLOTS is not set in boatyard\.values\.yaml"):
+            up.resolve_replica_marker("${GPU_SLOTS}", {"GPU_SLOTS": ""})
+
 
 class TestUpProjects:
     def test_bundles_then_gateway_in_declaration_order(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
