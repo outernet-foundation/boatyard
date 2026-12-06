@@ -280,7 +280,7 @@ class TestMirrorVerb:
             {"UV_IMAGE": f"ghcr.io/astral-sh/uv:0.12.15@{FAKE_DIGEST}"},
             {"LOKI_CHART": upstream_chart},
         )
-        values = tmp_path / "stack" / "score" / "k8s" / "values" / "loki.yaml"
+        values = tmp_path / "deploy" / "score" / "k8s" / "values" / "loki.yaml"
         values.parent.mkdir(parents=True)
         values.write_text("loki: {}\n", encoding="utf-8")
 
@@ -303,7 +303,7 @@ class TestMirrorVerb:
         )
         (tmp_path / "workloads").mkdir()
         _write_lock(tmp_path, {}, platforms=[])
-        values = tmp_path / "stack" / "score" / "k8s" / "values" / "loki.yaml"
+        values = tmp_path / "deploy" / "score" / "k8s" / "values" / "loki.yaml"
         values.parent.mkdir(parents=True)
         values.write_text("loki: {}\n", encoding="utf-8")
 

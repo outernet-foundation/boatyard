@@ -142,7 +142,7 @@ def resolve(config: ConfigFile, lock: LockFile, values: ValuesFile) -> AssemblyP
 
         # If the entry is local, its slots come from the generated artifact
         if row.entry.ref is None:
-            bundle_path = compose_bundle_output_path(root, name).resolve()
+            bundle_path = compose_bundle_output_path(config, name).resolve()
 
             # If score generation never rendered the artifact, refuse
             if not bundle_path.is_file():
@@ -239,15 +239,23 @@ def resolve(config: ConfigFile, lock: LockFile, values: ValuesFile) -> AssemblyP
                 _entry_env(env, shas_by_root, sources)
                 continue
 
-            # Take the producer root four levels above the output
-            producer_root = bundle_path.parents[3]
+            # Walk up from the bundle to the nearest boatyard.yml-bearing root
+            producer_root = _repo_root_above(bundle_path)
 
             # If no boatyard.yml-bearing repo root sits above the bundle, refuse
-            if not (producer_root / DEFAULT_CONFIG_PATH).is_file():
+            if producer_root is None:
                 raise ValueError(
                     f"{bundle_path.as_posix()}: no boatyard.yml-bearing repo root above the bundle override"
                 )
             producer_config = ConfigFile.load(producer_root / DEFAULT_CONFIG_PATH)
+            producer_output = (producer_root / producer_config.compose_output_dir).resolve()
+
+            # If the override sits outside the producer's compose output, refuse
+            if bundle_path.parent != producer_output:
+                raise ValueError(
+                    f"{bundle_path.as_posix()}: override must be a bundle artifact in the producer's "
+                    f"compose output ({producer_output.as_posix()})"
+                )
             producer_lock = LockFile.load(producer_root / LOCK_PATH, producer_config)
             sources = BundleSources(
                 bundle_path=bundle_path,
@@ -456,3 +464,10 @@ def _entry_env(env: dict[str, str], shas_by_root: dict[Path, dict[str, str]], so
             image.sha_env: image.compute_sha(sources.tree_root) for image in sources.images.values()
         }
     env.update({env_tree_slot(entry, sha): value for sha, value in shas_by_root[sources.tree_root].items()})
+
+
+def _repo_root_above(bundle_path: Path) -> Path | None:
+    for directory in bundle_path.parents:
+        if (directory / DEFAULT_CONFIG_PATH).is_file():
+            return directory
+    return None

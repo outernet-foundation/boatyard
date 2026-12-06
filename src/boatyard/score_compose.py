@@ -175,7 +175,7 @@ def generate_compose(config: ConfigFile, lock: LockFile) -> list[Path]:
         workloads = [config.workloads[workload_name] for workload_name in entry.workloads]
         _refuse_colliding_spellings(name, workloads)
 
-        output_path = compose_bundle_output_path(config.root, name)
+        output_path = compose_bundle_output_path(config, name)
         tool_state = output_path.parent / f".{TOOL}"
 
         # Render the bundle from a clean state dir

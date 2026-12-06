@@ -46,8 +46,6 @@ from boatyard.markers import MarkerContext, compose_image_reference, resolve_mar
 
 PATCH_TEMPLATES_DIR = "score_patch_templates"
 
-SECRETS_OUTPUT = Path("stack/generated/secrets.txt")
-
 STRING_FORM_FIELDS = ("state", "outputs", "volumes", "services", "manifests")
 
 PROVISIONER_ROUTE_KEY = "route"

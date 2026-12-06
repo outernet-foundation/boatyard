@@ -50,7 +50,7 @@ def publish_compose(
     config_path = root / DEFAULT_CONFIG_PATH
     config = ConfigFile.load(config_path) if config_path.is_file() else None
     bundles = (
-        [(name, compose_bundle_output_path(root, name)) for name, _entry in config.local_service_entries()]
+        [(name, compose_bundle_output_path(config, name)) for name, _entry in config.local_service_entries()]
         if config is not None
         else []
     )

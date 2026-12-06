@@ -27,7 +27,7 @@ def _write_image(root: Path, name: str, text: str = "ARG PY_IMAGE\nFROM ${PY_IMA
     directory = root / "workloads" / name
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "Dockerfile").write_text(text, encoding="utf-8")
-    score = root / "stack" / "score"
+    score = root / "deploy" / "score"
     score.mkdir(parents=True, exist_ok=True)
     (score / f"{name}.yaml").write_text(
         "metadata:\n"

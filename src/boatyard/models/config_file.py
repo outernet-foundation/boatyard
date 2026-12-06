@@ -77,8 +77,6 @@ BARRIER_IMAGE = "docker.io/library/alpine:3.20"
 EDGE_IMAGE = "docker.io/library/caddy:2.8.4-alpine"
 BARRIER_IMAGE_SLOT = "BOATYARD_BARRIER_IMAGE"
 
-COMPOSE_OUTPUT_DIR = Path("stack/generated/compose")
-
 Target = Literal["both", "compose", "k8s"]
 
 Substrate = Literal["compose", "k8s"]
@@ -104,9 +102,11 @@ class ConfigFile(BaseModel):
     k8s: K8sConfig | None = None
     mirror_prefix: str = DEFAULT_MIRROR_PREFIX
 
-    score_dir: Path = Path("stack/score")
-    k8s_output: Path = Path("stack/generated/k8s/manifests.yaml")
-    k8s_local_output: Path = Path("stack/generated/k8s/manifests.local.yaml")
+    score_dir: Path = Path("deploy/score")
+    compose_output_dir: Path = Path("deploy/generated/compose")
+    secrets_output: Path = Path("deploy/generated/secrets.txt")
+    k8s_output: Path = Path("deploy/generated/k8s/manifests.yaml")
+    k8s_local_output: Path = Path("deploy/generated/k8s/manifests.local.yaml")
     score_compose_version: str = "0.42.0"
     score_k8s_version: str = "0.15.0"
     helm_version: str = "3.22.1"
@@ -693,8 +693,8 @@ def _require_declared_reference(value: str, site: str) -> None:
         raise ValueError(f"{site}: {value!r} must carry a tag or a digest")
 
 
-def compose_bundle_output_path(root: Path, name: str) -> Path:
-    return root / COMPOSE_OUTPUT_DIR / f"compose.{name}.yaml"
+def compose_bundle_output_path(config: ConfigFile, name: str) -> Path:
+    return config.root / config.compose_output_dir / f"compose.{name}.yaml"
 
 
 def qualified_option_name(group: str, option_name: str) -> str:

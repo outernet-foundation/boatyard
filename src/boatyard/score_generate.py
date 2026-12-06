@@ -11,7 +11,7 @@ from bashrun.bash import bash, bash_check, bash_output
 
 from boatyard.models.config_file import ConfigFile, Target
 from boatyard.models.lock_file import LOCK_PATH, LockFile
-from boatyard.score import SECRETS_OUTPUT, write_file
+from boatyard.score import write_file
 from boatyard.score_compose import generate_compose
 from boatyard.score_k8s import generate_k8s
 
@@ -120,7 +120,7 @@ def generate_artifacts(
         k8s_output, consumed = generate_k8s(config, config.k8s, lock, local)
         outputs.append(k8s_output)
 
-    secrets_output = root / SECRETS_OUTPUT
+    secrets_output = root / config.secrets_output
     secrets_output.parent.mkdir(parents=True, exist_ok=True)
     write_file(
         secrets_output,

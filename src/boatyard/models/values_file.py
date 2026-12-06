@@ -40,7 +40,7 @@ PUBLIC_SLOTS = (
     PUBLIC_URL_SLOT,
 )
 
-OVERRIDE_LAYOUT = ("stack", "generated", "compose")
+BUNDLE_ARTIFACT_PATTERN = re.compile(r"compose\.[A-Za-z0-9._-]+\.yaml")
 
 
 class ValuesFile(BaseModel):
@@ -118,11 +118,12 @@ class ValuesFile(BaseModel):
 
     @field_validator("path_overrides")
     @classmethod
-    def _require_output_layout(cls, path_overrides: dict[str, Path]) -> dict[str, Path]:
+    def _require_bundle_artifact_name(cls, path_overrides: dict[str, Path]) -> dict[str, Path]:
         for name, path in path_overrides.items():
-            if path.parts[-4:-1] != OVERRIDE_LAYOUT:
+            if BUNDLE_ARTIFACT_PATTERN.fullmatch(path.name) is None:
                 raise ValueError(
-                    f"path_overrides.{name}: {path.as_posix()!r} must point into a stack/generated/compose/ bundle output layout"
+                    f"path_overrides.{name}: {path.as_posix()!r} must point at a bundle output artifact "
+                    "(a compose.<name>.yaml file a producer repo's score generation wrote)"
                 )
         return path_overrides
 
