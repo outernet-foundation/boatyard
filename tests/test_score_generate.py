@@ -18,7 +18,7 @@ from boatyard import score_k8s as score_k8s_module
 from boatyard import score_generate as score_generate_module
 from boatyard.verbs import score as score_verb_module
 from boatyard.models import workload as workload_module
-from boatyard.models.config_file import ConfigFile, K8sConfig
+from boatyard.models.config_file import ConfigFile, K8sConfig, compose_bundle_output_path
 from boatyard.models.lock_file import LockFile
 from boatyard.models.workload import LoadedWorkload, WorkloadDocument
 from boatyard.models.image import Image
@@ -47,7 +47,7 @@ def _generated_config(tmp_path: Path, workload_names: list[str], **sections: obj
     # lock edges the load-time derivation refuses: the one workload pass runs here
     config = _root_config(**sections)
     config.root = tmp_path
-    score_dir = tmp_path / "stack" / "score"
+    score_dir = tmp_path / "deploy" / "score"
     config.workloads = {name: load_workload(score_dir / name) for name in workload_names}
     return config
 
@@ -74,6 +74,43 @@ def test_tool_pin_defaults_live_on_the_root_model() -> None:
     )
 
     assert overridden.helm_version == "3.23.0"
+
+
+def test_score_paths_default_to_deploy_and_override_from_the_config() -> None:
+    config = _root_config()
+
+    assert config.score_dir == Path("deploy/score")
+    assert config.compose_output_dir == Path("deploy/generated/compose")
+    assert config.secrets_output == Path("deploy/generated/secrets.txt")
+    assert config.k8s_output == Path("deploy/generated/k8s/manifests.yaml")
+    assert config.k8s_local_output == Path("deploy/generated/k8s/manifests.local.yaml")
+
+    overridden = _root_config(
+        score_dir="custom/score",
+        compose_output_dir="custom/generated/compose",
+        secrets_output="custom/generated/secrets.txt",
+        k8s_output="custom/k8s/manifests.yaml",
+        k8s_local_output="custom/k8s/manifests.local.yaml",
+    )
+
+    assert overridden.score_dir == Path("custom/score")
+    assert overridden.compose_output_dir == Path("custom/generated/compose")
+    assert overridden.secrets_output == Path("custom/generated/secrets.txt")
+    assert overridden.k8s_output == Path("custom/k8s/manifests.yaml")
+    assert overridden.k8s_local_output == Path("custom/k8s/manifests.local.yaml")
+
+
+def test_compose_bundle_output_paths_follow_the_configured_output_dir() -> None:
+    config = _root_config()
+    config.root = Path("/repo")
+
+    assert compose_bundle_output_path(config, "core-main") == Path(
+        "/repo/deploy/generated/compose/compose.core-main.yaml"
+    )
+
+    config.compose_output_dir = Path("out/compose")
+
+    assert compose_bundle_output_path(config, "core-main") == Path("/repo/out/compose/compose.core-main.yaml")
 
 
 def test_bind_volume_carries_required_source_and_target() -> None:
@@ -133,7 +170,7 @@ LOCK_IMAGES = {
     "GRAFANA_IMAGE": "docker.io/grafana/grafana:11.6.0@" + DIGEST,
     "LOKI_CHART": PINNED_CHART,
 }
-VALUES_PATH = Path("stack/score/k8s/values/loki.yaml")
+VALUES_PATH = Path("deploy/score/k8s/values/loki.yaml")
 
 
 class K8sBashRecorder:
@@ -192,8 +229,8 @@ def _write_pins(tmp_path: Path, pins: dict[str, str]) -> None:
 def _generate_with_chart(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, config: ConfigFile, images: dict[str, str]
 ) -> HelmRecorder:
-    output = Path("stack/generated/k8s/manifests.yaml")
-    k8s = K8sBashRecorder(tmp_path / output, tmp_path / "stack/generated/k8s/.score-k8s/state.yaml")
+    output = Path("deploy/generated/k8s/manifests.yaml")
+    k8s = K8sBashRecorder(tmp_path / output, tmp_path / "deploy/generated/k8s/.score-k8s/state.yaml")
     helm = HelmRecorder()
     monkeypatch.setattr(score_module, "bash", k8s.run)
     monkeypatch.setattr(score_k8s_module, "bash_output", helm.run)
@@ -306,8 +343,8 @@ def test_values_lock_markers_resolve_after_includes(tmp_path: Path, monkeypatch:
 def test_values_with_workload_fact_markers_resolve_into_the_tempdir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(
         "metadata:\n"
         "  name: api\n"
         "boatyard:\n"
@@ -364,8 +401,8 @@ class TestMarkerSubstrateResolution:
         })
 
     def _compose_seam(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, platforms: list[str]) -> str:
-        (tmp_path / "stack" / "score").mkdir(parents=True)
-        (tmp_path / "stack" / "score" / "api.yaml").write_text(
+        (tmp_path / "deploy" / "score").mkdir(parents=True)
+        (tmp_path / "deploy" / "score" / "api.yaml").write_text(
             "metadata:\n  name: api\nboatyard:\n  lock:\n    api: LOKI_IMAGE\ncontainers:\n  api: {}\n",
             encoding="utf-8",
         )
@@ -442,8 +479,8 @@ class TestMarkerSubstrateResolution:
 
     def test_k8s_marker_resolution_selects_the_index(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         _write_values(tmp_path, "image:\n  lock: LOKI_IMAGE\n")
-        output = Path("stack/generated/k8s/manifests.yaml")
-        k8s = K8sBashRecorder(tmp_path / output, tmp_path / "stack/generated/k8s/.score-k8s/state.yaml")
+        output = Path("deploy/generated/k8s/manifests.yaml")
+        k8s = K8sBashRecorder(tmp_path / output, tmp_path / "deploy/generated/k8s/.score-k8s/state.yaml")
         helm = HelmRecorder()
         monkeypatch.setattr(score_module, "bash", k8s.run)
         monkeypatch.setattr(score_k8s_module, "bash_output", helm.run)
@@ -532,8 +569,8 @@ def _generate_compose(
     container: str | None = None,
 ) -> Path:
     container_name = workload if container is None else container
-    (tmp_path / "stack" / "score").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / f"{workload}.yaml").write_text(
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / f"{workload}.yaml").write_text(
         "metadata:\n"
         f"  name: {workload}\n"
         "boatyard:\n"
@@ -556,7 +593,7 @@ def _generate_compose(
     )
 
     score_compose_module.generate_compose(config, _lock_for_images(ALPINE_LOCK))
-    return tmp_path / "stack" / "generated" / "compose" / "compose.core-main.yaml"
+    return tmp_path / "deploy" / "generated" / "compose" / "compose.core-main.yaml"
 
 
 def test_generate_compose_collapses_doubled_names_and_inlines_binds(
@@ -693,12 +730,12 @@ def test_generate_compose_renames_the_barrier_and_keeps_its_references_bare(
 
 
 def test_generate_compose_barrier_names_are_one_global_slot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(
         "metadata:\n  name: api\nboatyard:\n  lock:\n    api: API_IMAGE\ncontainers:\n  api: {}\n",
         encoding="utf-8",
     )
-    (tmp_path / "stack" / "score" / "edge.yaml").write_text(
+    (tmp_path / "deploy" / "score" / "edge.yaml").write_text(
         "metadata:\n  name: edge\ncontainers: {}\n", encoding="utf-8"
     )
     recorder = ComposeBashRecorder(COMPOSE_WITH_BARRIER)
@@ -720,8 +757,8 @@ def test_generate_compose_barrier_names_are_one_global_slot(tmp_path: Path, monk
         _lock_for_images({"API_IMAGE": "docker.io/library/api:1@" + DIGEST, **ALPINE_LOCK}),
     )
 
-    core = yaml.safe_load((tmp_path / "stack/generated/compose/compose.core-main.yaml").read_text(encoding="utf-8"))
-    edge = yaml.safe_load((tmp_path / "stack/generated/compose/compose.edge-main.yaml").read_text(encoding="utf-8"))
+    core = yaml.safe_load((tmp_path / "deploy/generated/compose/compose.core-main.yaml").read_text(encoding="utf-8"))
+    edge = yaml.safe_load((tmp_path / "deploy/generated/compose/compose.edge-main.yaml").read_text(encoding="utf-8"))
     assert core["services"]["wait-for-resources"]["image"] == "${BOATYARD_BARRIER_IMAGE:?err}"
     assert edge["services"]["wait-for-resources"]["image"] == "${BOATYARD_BARRIER_IMAGE:?err}"
 
@@ -759,8 +796,8 @@ def _lock_source_workload(key: str) -> str:
 def test_workload_lock_sources_inject_the_locked_reference_into_the_rendered_copy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(_lock_source_workload("API_IMAGE"), encoding="utf-8")
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(_lock_source_workload("API_IMAGE"), encoding="utf-8")
     recorder = WorkloadContentsRecorder()
     monkeypatch.setattr(score_module, "bash", recorder.run)
     config = _generated_config(
@@ -793,8 +830,8 @@ def _generate_compose_with_derived_images(
     entry_vars: dict[str, str] | None = None,
     generated: str | None = None,
 ) -> tuple[WorkloadContentsRecorder, str]:
-    (tmp_path / "stack" / "score").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(DOCKERFILE_SOURCE_API, encoding="utf-8")
+    (tmp_path / "deploy" / "score").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(DOCKERFILE_SOURCE_API, encoding="utf-8")
     variant_fragment = (
         ""
         if image is None or image.axis is None or entry_vars is None or image.axis not in entry_vars
@@ -820,7 +857,7 @@ def _generate_compose_with_derived_images(
     config.images = {"api": image if image is not None else Image(name="api", dockerfile="workloads/api/Dockerfile")}
 
     score_compose_module.generate_compose(config, _lock_for_images(ALPINE_LOCK))
-    output = tmp_path / "stack" / "generated" / "compose" / "compose.core-main.yaml"
+    output = tmp_path / "deploy" / "generated" / "compose" / "compose.core-main.yaml"
     return recorder, output.read_text(encoding="utf-8")
 
 
@@ -879,14 +916,14 @@ def _generate_compose_multi(
     generated: str,
     workload_containers: dict[str, list[str]],
 ) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
     for workload_name, containers in workload_containers.items():
         document: dict[str, object] = {
             "metadata": {"name": workload_name},
             "boatyard": {"lock": dict.fromkeys(containers, "ALPINE_IMAGE")},
             "containers": {name: {} for name in containers},
         }
-        path = tmp_path / "stack" / "score" / f"{workload_name}.yaml"
+        path = tmp_path / "deploy" / "score" / f"{workload_name}.yaml"
         path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
     recorder = ComposeBashRecorder(generated)
     monkeypatch.setattr(score_module, "bash", recorder.run)
@@ -967,7 +1004,7 @@ class TestRenderedNameClaims:
             {"api": ["api"]},
         )
 
-        output = tmp_path / "stack" / "generated" / "compose" / "compose.core-main.yaml"
+        output = tmp_path / "deploy" / "generated" / "compose" / "compose.core-main.yaml"
         document = yaml.safe_load(output.read_text(encoding="utf-8"))
         assert list(document["services"]) == ["api", "pf-postgres"]
 
@@ -1074,8 +1111,8 @@ PROBE_TIMING_WORKLOAD = (
 def test_authored_probe_timing_rides_the_annotation_and_never_the_probe(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(PROBE_TIMING_WORKLOAD, encoding="utf-8")
+    (tmp_path / "deploy" / "score").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(PROBE_TIMING_WORKLOAD, encoding="utf-8")
     recorder = WorkloadContentsRecorder(API_SERVICE_RENDERING)
     monkeypatch.setattr(score_module, "bash", recorder.run)
     config = _generated_config(
@@ -1153,7 +1190,7 @@ def _lock_for_images(images: dict[str, str]) -> LockFile:
 
 def _bundle_config(tmp_path: Path, **bundle: object) -> ConfigFile:
     # Sources must be on disk before this call — the one workload pass runs at load
-    (tmp_path / "stack" / "score").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "deploy" / "score").mkdir(parents=True, exist_ok=True)
     payload: dict[str, object] = {
         "requires": ">=0.1",
         "repository": "ghcr.io/org/repo",
@@ -1211,8 +1248,8 @@ def test_barrier_pin_stays_unregistered_without_provisioner_services(
         None,
         {},
         {
-            "stack/score/api.yaml": _workload_referencing("state", "api"),
-            "stack/score/compose/state.yaml": PROVISIONER_WITHOUT_SERVICES,
+            "deploy/score/api.yaml": _workload_referencing("state", "api"),
+            "deploy/score/compose/state.yaml": PROVISIONER_WITHOUT_SERVICES,
         },
     )
 
@@ -1221,11 +1258,11 @@ def test_barrier_pin_stays_unregistered_without_provisioner_services(
 
 def test_provisioners_register_by_resource_type_closure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     sources = {
-        "stack/score/api.yaml": _workload_referencing("state", "api"),
-        "stack/score/gateway.yaml": _workload_referencing("config", "gateway"),
-        "stack/score/compose/config.yaml": PROVISIONER_WITH_SERVICES,
-        "stack/score/compose/state.yaml": PROVISIONER_WITHOUT_SERVICES,
-        "stack/score/compose/orphan.yaml": "- uri: template://example/orphan\n  type: orphan-type\n",
+        "deploy/score/api.yaml": _workload_referencing("state", "api"),
+        "deploy/score/gateway.yaml": _workload_referencing("config", "gateway"),
+        "deploy/score/compose/config.yaml": PROVISIONER_WITH_SERVICES,
+        "deploy/score/compose/state.yaml": PROVISIONER_WITHOUT_SERVICES,
+        "deploy/score/compose/orphan.yaml": "- uri: template://example/orphan\n  type: orphan-type\n",
     }
     for relative, text in sources.items():
         source = tmp_path / relative
@@ -1243,9 +1280,9 @@ def test_provisioners_register_by_resource_type_closure(tmp_path: Path, monkeypa
 
 
 def test_a_provisioner_file_with_duplicate_keys_refuses_at_load(tmp_path: Path) -> None:
-    (tmp_path / "stack" / "score" / "compose").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(_workload_referencing("config", "api"), encoding="utf-8")
-    (tmp_path / "stack" / "score" / "compose" / "config.yaml").write_text(
+    (tmp_path / "deploy" / "score" / "compose").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(_workload_referencing("config", "api"), encoding="utf-8")
+    (tmp_path / "deploy" / "score" / "compose" / "config.yaml").write_text(
         "- uri: template://example/config\n  type: example-config\n  type: example-config\n",
         encoding="utf-8",
     )
@@ -1287,8 +1324,8 @@ def _generate_claiming_workload(
     tmp_path: Path,
     generated: str,
 ) -> WorkloadContentsRecorder:
-    (tmp_path / "stack" / "score").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(ROUTE_CLAIM_WORKLOAD, encoding="utf-8")
+    (tmp_path / "deploy" / "score").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(ROUTE_CLAIM_WORKLOAD, encoding="utf-8")
     recorder = WorkloadContentsRecorder(generated)
     monkeypatch.setattr(score_module, "bash", recorder.run)
     config = _generated_config(
@@ -1310,7 +1347,7 @@ def test_a_workload_claim_carries_the_resolved_route_labels(tmp_path: Path, monk
     _generate_claiming_workload(monkeypatch, tmp_path, ROUTE_CLAIM_GENERATED)
 
     document = yaml.safe_load(
-        (tmp_path / "stack" / "generated" / "compose" / "compose.core-main.yaml").read_text(encoding="utf-8")
+        (tmp_path / "deploy" / "generated" / "compose" / "compose.core-main.yaml").read_text(encoding="utf-8")
     )
     assert document["services"]["api"]["annotations"] == {
         "boatyard/route-path": "/auth/*",
@@ -1329,9 +1366,9 @@ def test_the_route_path_export_rides_the_tool_environment(tmp_path: Path, monkey
 
 
 def test_the_route_path_export_crosses_bundle_boundaries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(ROUTE_CLAIM_WORKLOAD, encoding="utf-8")
-    (tmp_path / "stack" / "score" / "aux.yaml").write_text(
+    (tmp_path / "deploy" / "score").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(ROUTE_CLAIM_WORKLOAD, encoding="utf-8")
+    (tmp_path / "deploy" / "score" / "aux.yaml").write_text(
         "metadata:\n  name: aux\nboatyard:\n  lock:\n    aux: AUX_IMAGE\ncontainers:\n  aux: {}\n",
         encoding="utf-8",
     )
@@ -1371,9 +1408,9 @@ def test_the_route_path_export_crosses_bundle_boundaries(tmp_path: Path, monkeyp
 
 
 def test_two_claiming_workloads_spelling_one_export_refuse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
     for name in ("api", "API"):
-        (tmp_path / "stack" / "score" / f"{name}.yaml").write_text(
+        (tmp_path / "deploy" / "score" / f"{name}.yaml").write_text(
             ROUTE_CLAIM_WORKLOAD.replace("  name: api\n", f"  name: {name}\n"),
             encoding="utf-8",
         )
@@ -1497,8 +1534,8 @@ def test_the_seam_composes_the_tool_document_from_the_lens() -> None:
 
 
 def test_internal_listeners_leave_the_derived_service_ports(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(
+    (tmp_path / "deploy" / "score").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(
         "metadata:\n"
         "  name: api\n"
         "boatyard:\n"
@@ -1536,8 +1573,8 @@ def test_provisioner_claims_translate_into_labels_under_the_string_form(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sources = {
-        "stack/score/api.yaml": _workload_referencing("config", "api"),
-        "stack/score/compose/config.yaml": PROVISIONER_WITH_CLAIM,
+        "deploy/score/api.yaml": _workload_referencing("config", "api"),
+        "deploy/score/compose/config.yaml": PROVISIONER_WITH_CLAIM,
     }
     for relative, text in sources.items():
         source = tmp_path / relative
@@ -1569,8 +1606,8 @@ def _invoke_claiming_provisioner(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, provisioner: str, workload: str | None = None
 ) -> CompiledProvisionersRecorder:
     sources = {
-        "stack/score/api.yaml": _workload_referencing("config", "api") if workload is None else workload,
-        "stack/score/compose/config.yaml": provisioner,
+        "deploy/score/api.yaml": _workload_referencing("config", "api") if workload is None else workload,
+        "deploy/score/compose/config.yaml": provisioner,
     }
     for relative, text in sources.items():
         source = tmp_path / relative
@@ -2017,7 +2054,7 @@ def test_httpget_probe_without_the_adapter_annotation_refuses(tmp_path: Path, mo
             None,
             {"API_IMAGE": "docker.io/library/api:1@" + DIGEST},
             {
-                "stack/score/api.yaml": WORKLOAD_WITH_UNADAPTED_READINESS,
+                "deploy/score/api.yaml": WORKLOAD_WITH_UNADAPTED_READINESS,
             },
         )
 
@@ -2028,14 +2065,14 @@ def test_httpget_probe_without_the_adapter_annotation_refuses(tmp_path: Path, mo
             None,
             {"API_IMAGE": "docker.io/library/api:1@" + DIGEST},
             {
-                "stack/score/api.yaml": WORKLOAD_WITH_LIVENESS,
+                "deploy/score/api.yaml": WORKLOAD_WITH_LIVENESS,
             },
         )
 
 
 def test_unknown_probe_adapter_values_refuse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(
         "metadata:\n  name: api\n  annotations:\n    boatyard/probe-adapter: curl\ncontainers: {}\n",
         encoding="utf-8",
     )
@@ -2241,8 +2278,8 @@ def test_the_docker_socket_annotation_parses() -> None:
 def test_the_compose_rendering_receives_the_resolved_probe_port(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(WORKLOAD_PROBE_MAPPING_LISTENER, encoding="utf-8")
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(WORKLOAD_PROBE_MAPPING_LISTENER, encoding="utf-8")
     recorder = WorkloadContentsRecorder()
     monkeypatch.setattr(score_module, "bash", recorder.run)
     config = _generated_config(
@@ -2385,8 +2422,8 @@ def test_malformed_listener_variable_paths_refuse() -> None:
 def test_the_compose_rendering_receives_the_resolved_listener_variable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(WORKLOAD_VARIABLES_MAPPING_LISTENER, encoding="utf-8")
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(WORKLOAD_VARIABLES_MAPPING_LISTENER, encoding="utf-8")
     recorder = WorkloadContentsRecorder()
     monkeypatch.setattr(score_module, "bash", recorder.run)
     config = _generated_config(
@@ -2460,8 +2497,8 @@ containers:
 
 
 def test_the_self_port_resource_idiom_rides_through_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(WORKLOAD_SELF_PORT_RESOURCE, encoding="utf-8")
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(WORKLOAD_SELF_PORT_RESOURCE, encoding="utf-8")
     recorder = WorkloadContentsRecorder()
     monkeypatch.setattr(score_module, "bash", recorder.run)
     config = _generated_config(
@@ -2507,7 +2544,7 @@ def test_listener_variable_ports_render_as_the_self_port_idiom_renders(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _skip_unless_pinned_score_compose()
-    score_dir = tmp_path / "stack" / "score"
+    score_dir = tmp_path / "deploy" / "score"
     (score_dir / "compose").mkdir(parents=True)
     (score_dir / "api.yaml").write_text(WORKLOAD_VARIABLES_MAPPING_LISTENER, encoding="utf-8")
     (score_dir / "idiom.yaml").write_text(WORKLOAD_IDIOM_SELF_PORT, encoding="utf-8")
@@ -2527,7 +2564,7 @@ def test_listener_variable_ports_render_as_the_self_port_idiom_renders(
     )
 
     document = yaml.safe_load(
-        (tmp_path / "stack" / "generated" / "compose" / "compose.core-main.yaml").read_text(encoding="utf-8")
+        (tmp_path / "deploy" / "generated" / "compose" / "compose.core-main.yaml").read_text(encoding="utf-8")
     )
     assert document["services"]["api"]["environment"] == {"SERVICE_PORT": "9090"}
     assert document["services"]["idiom"]["environment"] == {"SERVICE_PORT": "9090"}
@@ -2632,7 +2669,7 @@ def test_adapted_probe_bearing_workloads_register_the_healthcheck_template(
         None,
         {"API_IMAGE": "docker.io/library/api:1@" + DIGEST},
         {
-            "stack/score/api.yaml": WORKLOAD_WITH_READINESS,
+            "deploy/score/api.yaml": WORKLOAD_WITH_READINESS,
         },
         generated=API_SERVICE_RENDERING,
     )
@@ -2641,8 +2678,8 @@ def test_adapted_probe_bearing_workloads_register_the_healthcheck_template(
 
 
 def test_restart_values_outside_the_compose_enum_refuse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(
         "metadata:\n  name: api\n  annotations:\n    boatyard/restart: always-please\ncontainers: {}\n",
         encoding="utf-8",
     )
@@ -2658,7 +2695,7 @@ def test_restart_annotation_with_an_enum_value_passes(tmp_path: Path, monkeypatc
         None,
         {},
         {
-            "stack/score/api.yaml": (
+            "deploy/score/api.yaml": (
                 "metadata:\n  name: api\n  annotations:\n    boatyard/restart: on-failure\ncontainers: {}\n"
             ),
         },
@@ -2687,8 +2724,8 @@ def test_replicas_annotation_with_a_count_or_slot_spelling_passes() -> None:
 
 
 def test_bare_literal_workload_image_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(
         "metadata:\n  name: api\ncontainers:\n  api:\n    image: ghcr.io/example/api:1\n", encoding="utf-8"
     )
 
@@ -2697,8 +2734,8 @@ def test_bare_literal_workload_image_refuses(tmp_path: Path, monkeypatch: pytest
 
 
 def test_an_authored_image_slot_refuses_like_a_literal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(
         "metadata:\n  name: api\ncontainers:\n  api:\n    image: ${API_IMAGE}\n", encoding="utf-8"
     )
 
@@ -2707,16 +2744,16 @@ def test_an_authored_image_slot_refuses_like_a_literal(tmp_path: Path, monkeypat
 
 
 def test_a_workload_without_metadata_name_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text("containers: {}\n", encoding="utf-8")
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text("containers: {}\n", encoding="utf-8")
 
     with pytest.raises(ValidationError, match=r"metadata\.name must be 'api'"):
         _bundle_config(tmp_path)
 
 
 def test_a_workload_name_mismatching_the_file_stem_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(
         "metadata:\n  name: apis\ncontainers: {}\n", encoding="utf-8"
     )
 
@@ -2725,8 +2762,8 @@ def test_a_workload_name_mismatching_the_file_stem_refuses(tmp_path: Path, monke
 
 
 def test_consumer_interpolated_names_must_match_declared_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(
         "metadata:\n  name: api\nboatyard:\n  consumer_interpolated:\n    - /etc/rathole/client.toml\ncontainers: {}\n",
         encoding="utf-8",
     )
@@ -2776,12 +2813,12 @@ class MaterializingComposeRecorder(ComposeBashRecorder):
 
 
 def test_consumer_interpolated_binds_land_undoubled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    score_dir = tmp_path / "stack" / "score"
+    score_dir = tmp_path / "deploy" / "score"
     score_dir.mkdir(parents=True)
     (score_dir / "rathole-client.yaml").write_text(WORKLOAD_WITH_INTERPOLATED_FILE, encoding="utf-8")
     recorder = MaterializingComposeRecorder(
         INTERPOLATED_GENERATED_COMPOSE,
-        tmp_path / "stack/generated/compose/.score-compose/mounts/files/rathole-client-files-client.toml",
+        tmp_path / "deploy/generated/compose/.score-compose/mounts/files/rathole-client-files-client.toml",
         'remote_addr = "${TUNNEL_CONTROL_ENDPOINT:?err}"\n',
     )
     monkeypatch.setattr(score_module, "bash", recorder.run)
@@ -2799,7 +2836,7 @@ def test_consumer_interpolated_binds_land_undoubled(tmp_path: Path, monkeypatch:
         _lock_for_images(ALPINE_LOCK),
     )
 
-    output = tmp_path / "stack" / "generated" / "compose" / "compose.rathole-client.yaml"
+    output = tmp_path / "deploy" / "generated" / "compose" / "compose.rathole-client.yaml"
     document = yaml.safe_load(output.read_text(encoding="utf-8"))
     service = document["services"]["rathole-client"]
     assert service["configs"] == [{"source": "rathole-client-files-client.toml", "target": "/etc/rathole/client.toml"}]
@@ -2812,8 +2849,10 @@ def test_consumer_interpolated_binds_land_undoubled(tmp_path: Path, monkeypatch:
 def test_gpu_compose_templates_register_per_the_renderings_variant(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text("metadata:\n  name: api\ncontainers: {}\n", encoding="utf-8")
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(
+        "metadata:\n  name: api\ncontainers: {}\n", encoding="utf-8"
+    )
     config = _generated_config(
         tmp_path,
         ["api.yaml"],
@@ -2842,10 +2881,12 @@ def test_gpu_compose_templates_register_per_the_renderings_variant(
 
 
 def test_k8s_builtin_templates_register_on_every_init(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text("metadata:\n  name: api\ncontainers: {}\n", encoding="utf-8")
-    output = Path("stack/generated/k8s/manifests.yaml")
-    recorder = K8sBashRecorder(tmp_path / output, tmp_path / "stack/generated/k8s/.score-k8s/state.yaml")
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(
+        "metadata:\n  name: api\ncontainers: {}\n", encoding="utf-8"
+    )
+    output = Path("deploy/generated/k8s/manifests.yaml")
+    recorder = K8sBashRecorder(tmp_path / output, tmp_path / "deploy/generated/k8s/.score-k8s/state.yaml")
     monkeypatch.setattr(score_module, "bash", recorder.run)
     monkeypatch.setattr(score_k8s_module, "bash_output", HelmRecorder().run)
     config = _generated_config(tmp_path, ["api.yaml"], k8s={"workloads": ["api.yaml"]})
@@ -2862,10 +2903,12 @@ def test_k8s_builtin_templates_register_on_every_init(tmp_path: Path, monkeypatc
 
 
 def test_k8s_instance_suffixes_are_preseeded_deterministically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text("metadata:\n  name: api\ncontainers: {}\n", encoding="utf-8")
-    output = Path("stack/generated/k8s/manifests.yaml")
-    recorder = K8sBashRecorder(tmp_path / output, tmp_path / "stack/generated/k8s/.score-k8s/state.yaml")
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(
+        "metadata:\n  name: api\ncontainers: {}\n", encoding="utf-8"
+    )
+    output = Path("deploy/generated/k8s/manifests.yaml")
+    recorder = K8sBashRecorder(tmp_path / output, tmp_path / "deploy/generated/k8s/.score-k8s/state.yaml")
     monkeypatch.setattr(score_module, "bash", recorder.run)
     monkeypatch.setattr(score_k8s_module, "bash_output", HelmRecorder().run)
     config = _generated_config(tmp_path, ["api.yaml"], k8s={"workloads": ["api.yaml"]})
@@ -2886,10 +2929,10 @@ SHA_WORKLOAD = DOCKERFILE_SOURCE_API
 def _pins_k8s_recorder(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, workload: str, output_name: str = "manifests.yaml"
 ) -> K8sBashRecorder:
-    (tmp_path / "stack" / "score").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(workload, encoding="utf-8")
-    output = Path("stack/generated/k8s") / output_name
-    recorder = K8sBashRecorder(tmp_path / output, tmp_path / "stack/generated/k8s/.score-k8s/state.yaml")
+    (tmp_path / "deploy" / "score").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(workload, encoding="utf-8")
+    output = Path("deploy/generated/k8s") / output_name
+    recorder = K8sBashRecorder(tmp_path / output, tmp_path / "deploy/generated/k8s/.score-k8s/state.yaml")
     monkeypatch.setattr(score_module, "bash", recorder.run)
     monkeypatch.setattr(score_k8s_module, "bash_output", HelmRecorder().run)
     return recorder
@@ -2993,8 +3036,8 @@ def test_k8s_generation_refuses_a_provisioner_sha_slot_no_pin_covers(
 ) -> None:
     _write_pins(tmp_path, {"API_SHA": PINNED_TAG})
     _pins_k8s_recorder(monkeypatch, tmp_path, WORKLOAD_WITH_ISSUER)
-    (tmp_path / "stack" / "score" / "k8s").mkdir()
-    (tmp_path / "stack" / "score" / "k8s" / "issuer.yaml").write_text(ISSUER_PROVISIONER, encoding="utf-8")
+    (tmp_path / "deploy" / "score" / "k8s").mkdir()
+    (tmp_path / "deploy" / "score" / "k8s" / "issuer.yaml").write_text(ISSUER_PROVISIONER, encoding="utf-8")
     config, k8s = _issuer_config(tmp_path)
 
     with pytest.raises(ValueError, match=r"boatyard\.k8s-pins\.yml: lacks pins for INITIALIZER_SHA"):
@@ -3006,8 +3049,8 @@ def test_k8s_generation_passes_provisioner_pins_into_the_generate_environment(
 ) -> None:
     _write_pins(tmp_path, {"API_SHA": PINNED_TAG, "INITIALIZER_SHA": PINNED_TAG})
     recorder = _pins_k8s_recorder(monkeypatch, tmp_path, WORKLOAD_WITH_ISSUER)
-    (tmp_path / "stack" / "score" / "k8s").mkdir()
-    (tmp_path / "stack" / "score" / "k8s" / "issuer.yaml").write_text(ISSUER_PROVISIONER, encoding="utf-8")
+    (tmp_path / "deploy" / "score" / "k8s").mkdir()
+    (tmp_path / "deploy" / "score" / "k8s" / "issuer.yaml").write_text(ISSUER_PROVISIONER, encoding="utf-8")
     config, k8s = _issuer_config(tmp_path)
 
     generate_k8s(config, k8s, LockFile.model_validate({}), local=False)
@@ -3154,8 +3197,8 @@ def test_variable_placeholders_refuse_or_stay_escaped(tmp_path: Path) -> None:
 
 
 def _verb_repo(tmp_path: Path) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text(
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(
         "metadata:\n  name: api\nboatyard:\n  lock:\n    api: LOKI_IMAGE\ncontainers:\n  api: {}\n",
         encoding="utf-8",
     )
@@ -3194,8 +3237,8 @@ def _verb_repo(tmp_path: Path) -> None:
 def test_generate_score_writes_the_mint_list_from_the_k8s_rendering(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "stack" / "score" / "k8s" / "values").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "k8s" / "values" / "loki.yaml").write_text("chart: {}\n", encoding="utf-8")
+    (tmp_path / "deploy" / "score" / "k8s" / "values").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "k8s" / "values" / "loki.yaml").write_text("chart: {}\n", encoding="utf-8")
     (tmp_path / "boatyard.lock.yml").write_text(
         yaml.safe_dump({"charts": {"LOKI_CHART": PINNED_CHART}}), encoding="utf-8"
     )
@@ -3210,13 +3253,40 @@ def test_generate_score_writes_the_mint_list_from_the_k8s_rendering(
 
     score_generate_module.generate_artifacts(config)
 
-    mint = (tmp_path / "stack" / "generated" / "secrets.txt").read_text(encoding="utf-8")
+    mint = (tmp_path / "deploy" / "generated" / "secrets.txt").read_text(encoding="utf-8")
     assert mint == "# Generated by generate-score from the k8s rendering's consumed keys\nPUBLIC_URL\nS3_ACCESS_KEY\n"
 
 
+def test_generate_score_writes_secrets_to_the_configured_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "boatyard.lock.yml").write_text(
+        yaml.safe_dump({"charts": {"LOKI_CHART": PINNED_CHART}}), encoding="utf-8"
+    )
+    config = _root_config(
+        repository="ghcr.io/org/repo",
+        k8s={"workloads": ["api.yaml"], "charts": {"loki": CHART_REF}},
+        secrets_output="custom/generated/secrets.txt",
+    )
+    config.root = tmp_path
+
+    def _stub_generate_k8s(*args: object, **kwargs: object) -> tuple[Path, set[str]]:
+        return tmp_path / "manifests.yaml", {"PUBLIC_URL"}
+
+    _offline_tool_ensure(monkeypatch, on_path=None)
+    monkeypatch.setattr(score_generate_module, "generate_k8s", _stub_generate_k8s)
+
+    outputs = score_generate_module.generate_artifacts(config)
+
+    assert outputs == [tmp_path / "manifests.yaml", tmp_path / "custom" / "generated" / "secrets.txt"]
+    assert (tmp_path / "custom" / "generated" / "secrets.txt").is_file()
+
+
 def _k8s_only_repo(tmp_path: Path) -> None:
-    (tmp_path / "stack" / "score").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "api.yaml").write_text("metadata:\n  name: api\ncontainers: {}\n", encoding="utf-8")
+    (tmp_path / "deploy" / "score").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "api.yaml").write_text(
+        "metadata:\n  name: api\ncontainers: {}\n", encoding="utf-8"
+    )
     (tmp_path / "boatyard.yml").write_text(
         "requires: '>=0'\nproject_name: example\nrepository: ghcr.io/org/repo\n"
         "services:\n  ext:\n    ref: oci://ghcr.io/org/ext:0.1.0\n"
@@ -3239,16 +3309,16 @@ def test_generate_score_on_a_compose_only_repo_derives_compose_and_requests_only
 
     installed = [line.split()[1] for line in capsys.readouterr().out.splitlines() if line.startswith("Install ")]
     assert installed == ["score-compose"]
-    assert (tmp_path / "stack" / "generated" / "compose" / "compose.core-main.yaml").is_file()
-    mint = (tmp_path / "stack" / "generated" / "secrets.txt").read_text(encoding="utf-8")
+    assert (tmp_path / "deploy" / "generated" / "compose" / "compose.core-main.yaml").is_file()
+    mint = (tmp_path / "deploy" / "generated" / "secrets.txt").read_text(encoding="utf-8")
     assert mint == "# Generated by generate-score from the k8s rendering's consumed keys\n"
 
 
 def test_generate_artifacts_on_a_k8s_only_repo_requests_no_compose_tool(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (tmp_path / "stack" / "score" / "k8s" / "values").mkdir(parents=True)
-    (tmp_path / "stack" / "score" / "k8s" / "values" / "loki.yaml").write_text("chart: {}\n", encoding="utf-8")
+    (tmp_path / "deploy" / "score" / "k8s" / "values").mkdir(parents=True)
+    (tmp_path / "deploy" / "score" / "k8s" / "values" / "loki.yaml").write_text("chart: {}\n", encoding="utf-8")
     (tmp_path / "boatyard.lock.yml").write_text(
         yaml.safe_dump({"charts": {"LOKI_CHART": PINNED_CHART}}), encoding="utf-8"
     )
@@ -3268,7 +3338,7 @@ def test_generate_artifacts_on_a_k8s_only_repo_requests_no_compose_tool(
 
     installed = [line.split()[1] for line in capsys.readouterr().out.splitlines() if line.startswith("Install ")]
     assert installed == ["score-k8s", "helm"]
-    assert outputs == [tmp_path / "manifests.yaml", tmp_path / "stack" / "generated" / "secrets.txt"]
+    assert outputs == [tmp_path / "manifests.yaml", tmp_path / "deploy" / "generated" / "secrets.txt"]
 
 
 def test_generate_score_on_a_k8s_only_repo_derives_the_k8s_target(

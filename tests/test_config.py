@@ -74,7 +74,7 @@ def write_dockerfile(tmp_path: Path, service: str, text: str, top: str = "worklo
 
 
 def write_workload(tmp_path: Path, file_name: str) -> None:
-    score = tmp_path / "stack" / "score"
+    score = tmp_path / "deploy" / "score"
     score.mkdir(parents=True, exist_ok=True)
     document: dict[str, object] = {
         "metadata": {"name": Path(file_name).stem},
@@ -87,7 +87,7 @@ def write_dockerfile_workload(tmp_path: Path, file_name: str) -> None:
     # A workload whose single container declares the dockerfile of its own stem
     stem = Path(file_name).stem
     write_dockerfile(tmp_path, stem, "ARG TOOLS_IMAGE\nFROM ${TOOLS_IMAGE}\n")
-    score = tmp_path / "stack" / "score"
+    score = tmp_path / "deploy" / "score"
     score.mkdir(parents=True, exist_ok=True)
     document: dict[str, object] = {
         "metadata": {"name": stem},
@@ -176,7 +176,7 @@ def test_load_rejects_duplicate_workload_keys(tmp_path: Path) -> None:
             "services": {"core": {"workloads": ["api.yaml"]}},
         },
     )
-    score = tmp_path / "stack" / "score"
+    score = tmp_path / "deploy" / "score"
     score.mkdir(parents=True)
     (score / "api.yaml").write_text("metadata:\n  name: api\nmetadata:\n  name: api\n", encoding="utf-8")
 
@@ -261,7 +261,7 @@ class TestVariants:
             write_dockerfile(
                 tmp_path, "neural-networks-base", "ARG TOOLS_IMAGE\nARG TORCH_DEVICE\nFROM ${TOOLS_IMAGE}\n"
             )
-        score = tmp_path / "stack" / "score"
+        score = tmp_path / "deploy" / "score"
         score.mkdir(parents=True, exist_ok=True)
         (score / "gpu.yaml").write_text(
             "metadata:\n"
@@ -335,7 +335,7 @@ class TestVariants:
         write_dockerfile(tmp_path, "neural-networks-base", "ARG TOOLS_IMAGE\nARG TORCH_DEVICE\nFROM ${TOOLS_IMAGE}\n")
         write_dockerfile(tmp_path, "accel", "ARG ACCEL_BASE\nFROM ${ACCEL_BASE}\n")
         write_dockerfile(tmp_path, "accel-base", "ARG TOOLS_IMAGE\nARG ACCEL_TYPE\nFROM ${TOOLS_IMAGE}\n")
-        score = tmp_path / "stack" / "score"
+        score = tmp_path / "deploy" / "score"
         score.mkdir(parents=True, exist_ok=True)
         for stem in ("gpu", "accel"):
             (score / f"{stem}.yaml").write_text(
@@ -423,7 +423,7 @@ class TestVariants:
     def test_declared_axes_reach_the_derived_images(self, tmp_path: Path) -> None:
         write_dockerfile(tmp_path, "neural-networks-base", "ARG TOOLS_IMAGE\nARG TORCH_DEVICE\nFROM ${TOOLS_IMAGE}\n")
         write_dockerfile(tmp_path, "localizer", "ARG NEURAL_NETWORKS_BASE\nFROM ${NEURAL_NETWORKS_BASE}\n")
-        score = tmp_path / "stack" / "score"
+        score = tmp_path / "deploy" / "score"
         score.mkdir(parents=True, exist_ok=True)
         (score / "localizer.yaml").write_text(
             "metadata:\n"
@@ -708,8 +708,8 @@ class TestCharts:
             },
         )
         write_lock(tmp_path)
-        (tmp_path / "stack" / "score" / "k8s" / "values").mkdir(parents=True)
-        (tmp_path / "stack" / "score" / "k8s" / "values" / "loki.yaml").write_text("loki: {}\n", encoding="utf-8")
+        (tmp_path / "deploy" / "score" / "k8s" / "values").mkdir(parents=True)
+        (tmp_path / "deploy" / "score" / "k8s" / "values" / "loki.yaml").write_text("loki: {}\n", encoding="utf-8")
 
         config = ConfigFile.load(tmp_path / "boatyard.yml")
 
@@ -722,8 +722,8 @@ class TestCharts:
             {"requires": ">=0.1", "k8s": {"charts": {"loki": "oci://ghcr.io/grafana/helm-charts/loki@" + DIGEST}}},
         )
         write_lock(tmp_path)
-        (tmp_path / "stack" / "score" / "k8s" / "values").mkdir(parents=True)
-        (tmp_path / "stack" / "score" / "k8s" / "values" / "loki.yaml").write_text("loki: {}\n", encoding="utf-8")
+        (tmp_path / "deploy" / "score" / "k8s" / "values").mkdir(parents=True)
+        (tmp_path / "deploy" / "score" / "k8s" / "values" / "loki.yaml").write_text("loki: {}\n", encoding="utf-8")
 
         config = ConfigFile.load(tmp_path / "boatyard.yml")
 
@@ -1587,8 +1587,8 @@ class TestPlatforms:
             {"requires": ">=0.1", "k8s": {"charts": {"loki": "oci://ghcr.io/grafana/helm-charts/loki:7.3.0"}}},
         )
         write_lock(tmp_path)
-        (tmp_path / "stack" / "score" / "k8s" / "values").mkdir(parents=True)
-        (tmp_path / "stack" / "score" / "k8s" / "values" / "loki.yaml").write_text("loki: {}\n", encoding="utf-8")
+        (tmp_path / "deploy" / "score" / "k8s" / "values").mkdir(parents=True)
+        (tmp_path / "deploy" / "score" / "k8s" / "values" / "loki.yaml").write_text("loki: {}\n", encoding="utf-8")
 
         assert ConfigFile.load(tmp_path / "boatyard.yml") is not None
 
@@ -1613,8 +1613,8 @@ class TestLockPairing:
             tmp_path,
             {"requires": ">=0.1", "k8s": {"charts": {"loki": "oci://ghcr.io/grafana/helm-charts/loki:7.3.0"}}},
         )
-        (tmp_path / "stack" / "score" / "k8s" / "values").mkdir(parents=True)
-        (tmp_path / "stack" / "score" / "k8s" / "values" / "loki.yaml").write_text("loki: {}\n", encoding="utf-8")
+        (tmp_path / "deploy" / "score" / "k8s" / "values").mkdir(parents=True)
+        (tmp_path / "deploy" / "score" / "k8s" / "values" / "loki.yaml").write_text("loki: {}\n", encoding="utf-8")
 
         config = ConfigFile.load(tmp_path / "boatyard.yml")
 
@@ -1698,7 +1698,7 @@ class TestImageDerivation:
         assert sorted(config.images) == ["api"]
 
     def test_a_lock_annotation_naming_no_remote_base_images_key_refuses(self, tmp_path: Path) -> None:
-        score = tmp_path / "stack" / "score"
+        score = tmp_path / "deploy" / "score"
         score.mkdir(parents=True, exist_ok=True)
         (score / "keycloak.yaml").write_text(
             "metadata:\n"
@@ -1730,7 +1730,7 @@ class TestImageDerivation:
 
     def test_a_lock_annotation_naming_a_built_entry_refuses(self, tmp_path: Path) -> None:
         write_dockerfile(tmp_path, "neural-networks-base", "ARG TOOLS_IMAGE\nARG TORCH_DEVICE\nFROM ${TOOLS_IMAGE}\n")
-        score = tmp_path / "stack" / "score"
+        score = tmp_path / "deploy" / "score"
         score.mkdir(parents=True, exist_ok=True)
         (score / "gpu.yaml").write_text(
             "metadata:\n  name: gpu\nboatyard:\n  lock:\n    gpu: NEURAL_NETWORKS_BASE\ncontainers:\n  gpu: {}\n",

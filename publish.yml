@@ -1,6 +1,6 @@
 packages:
   boatyard:
     path: .
-    major_minor: "0.9"
+    major_minor: "0.10"
     registry: pypi
     identity: boatyard

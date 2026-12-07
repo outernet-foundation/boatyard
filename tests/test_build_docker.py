@@ -42,7 +42,7 @@ def _write_repo(
         directory = root / "workloads" / service
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "Dockerfile").write_text(text, encoding="utf-8")
-    score = root / "stack" / "score"
+    score = root / "deploy" / "score"
     score.mkdir(parents=True, exist_ok=True)
     for service in dockerfiles or {}:
         (score / f"{service}.yaml").write_text(
@@ -78,7 +78,7 @@ def _write_repo(
     if charts:
         payload["k8s"] = {"charts": charts}
         for chart in charts:
-            values = root / "stack" / "score" / "k8s" / "values" / f"{chart}.yaml"
+            values = root / "deploy" / "score" / "k8s" / "values" / f"{chart}.yaml"
             values.parent.mkdir(parents=True, exist_ok=True)
             values.write_text("chart: {}\n", encoding="utf-8")
     (root / "boatyard.yml").write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")

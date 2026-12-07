@@ -249,7 +249,7 @@ def _write_bundle_output(
     environment: dict[str, str] | None = None,
     claims: dict[str, tuple[str, int]] | None = None,
 ) -> Path:
-    path = root / "stack" / "generated" / "compose" / f"compose.{name}.yaml"
+    path = root / "deploy" / "generated" / "compose" / f"compose.{name}.yaml"
     path.parent.mkdir(parents=True, exist_ok=True)
     service_stanzas: dict[str, dict[str, Any]] = {}
     for service in services:
@@ -273,8 +273,8 @@ def _write_producer(
     lock: dict[str, Any] | None = None,
     built: bool = False,
 ) -> Path:
-    # A sibling producer checkout carrying the fixed stack/generated/compose/ output layout.
-    output = root / "producer" / "stack" / "generated" / "compose" / "compose.placeframe-cuda.yaml"
+    # A sibling producer checkout carrying its default deploy/generated/compose/ output layout.
+    output = root / "producer" / "deploy" / "generated" / "compose" / "compose.placeframe-cuda.yaml"
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
         yaml.safe_dump({
@@ -284,7 +284,7 @@ def _write_producer(
     )
     if lock is not None:
         producer_root = root / "producer"
-        producer_score = producer_root / "stack" / "score"
+        producer_score = producer_root / "deploy" / "score"
         producer_score.mkdir(parents=True, exist_ok=True)
         referenced: list[str] = []
         for service in services:
@@ -393,7 +393,7 @@ def _write_override_consumer(
 
 def _write_workload(root: Path, name: str, service_name: str, environment: dict[str, str] | None = None) -> None:
     # Metadata-only: the container surface under test lives in the bundle artifacts
-    path = root / "stack" / "score" / name
+    path = root / "deploy" / "score" / name
     path.parent.mkdir(parents=True, exist_ok=True)
     document: dict[str, object] = {"metadata": {"name": service_name}}
     path.write_text(yaml.safe_dump(document), encoding="utf-8")
@@ -520,7 +520,7 @@ class TestSelectionLaw:
         assert result.exit_code == 0, result.output
         assert spy.projects == ["demo-auth-keycloak", "demo-placeframe-cuda", "demo-livekit", "demo"]
         cuda_command = spy.bundle_command("demo-placeframe-cuda")
-        assert (tmp_path / "stack/generated/compose/compose.placeframe-cuda.yaml").resolve().as_posix() in (
+        assert (tmp_path / "deploy/generated/compose/compose.placeframe-cuda.yaml").resolve().as_posix() in (
             cuda_command
         )
         assert spy.artifacts.fetched == sorted([KEYCLOAK_PINNED, LIVEKIT_PINNED])
@@ -552,7 +552,7 @@ class TestSelectionLaw:
         assert result.exit_code == 0, result.output
         assert spy.projects == ["demo-one-cuda", "demo-two-cuda", "demo"]
         assert one_cuda.resolve().as_posix() in spy.bundle_command("demo-one-cuda")
-        assert (tmp_path / "stack/generated/compose/compose.two-cuda.yaml").resolve().as_posix() in (
+        assert (tmp_path / "deploy/generated/compose/compose.two-cuda.yaml").resolve().as_posix() in (
             spy.bundle_command("demo-two-cuda")
         )
 
@@ -700,7 +700,7 @@ class TestSelectionLaw:
 
     def test_missing_local_output_refuses_naming_generate_score(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         _write_consumer_tree(tmp_path)
-        (tmp_path / "stack" / "generated" / "compose" / "compose.placeframe-cuda.yaml").unlink()
+        (tmp_path / "deploy" / "generated" / "compose" / "compose.placeframe-cuda.yaml").unlink()
         monkeypatch.chdir(tmp_path)
 
         result = runner.invoke(app, ["up"])
@@ -1228,7 +1228,7 @@ class TestLockEnvSynthesis:
         api_image = tmp_path / "workloads" / "api"
         api_image.mkdir(parents=True)
         (api_image / "Dockerfile").write_text("ARG ALPINE_IMAGE\nFROM ${ALPINE_IMAGE}\n", encoding="utf-8")
-        score = tmp_path / "stack" / "score"
+        score = tmp_path / "deploy" / "score"
         score.mkdir(parents=True, exist_ok=True)
         (score / "api.yaml").write_text(
             "metadata:\n"
@@ -1405,7 +1405,7 @@ class TestBundleLockEnforcement:
         assert spy.artifacts.fetched == [f"ghcr.io/org/livekit:{LIVEKIT_SHA_TAG}@{PLATFORM_DIGEST}"]
 
 
-OVERRIDE_PATH = "../producer/stack/generated/compose/compose.placeframe-cuda.yaml"
+OVERRIDE_PATH = "../producer/deploy/generated/compose/compose.placeframe-cuda.yaml"
 
 
 class TestBundleOverrides:
@@ -1576,7 +1576,7 @@ class TestBundleOverrides:
         consumer = tmp_path / "consumer"
         consumer.mkdir()
         _write_override_consumer(
-            consumer, {"path_overrides": {"ghost": "../producer/stack/generated/compose/compose.ghost.yaml"}}
+            consumer, {"path_overrides": {"ghost": "../producer/deploy/generated/compose/compose.ghost.yaml"}}
         )
         self._invoke_up(monkeypatch, consumer)
 
@@ -1591,7 +1591,7 @@ class TestBundleOverrides:
         consumer.mkdir()
         _write_override_consumer(
             consumer,
-            {"path_overrides": {"extra-main": "../producer/stack/generated/compose/compose.extra.yaml"}},
+            {"path_overrides": {"extra-main": "../producer/deploy/generated/compose/compose.extra.yaml"}},
             services_extra={"extra": {"options": {"main": {"workloads": ["extra.yaml"]}}}},
         )
         _write_workload(consumer, "extra.yaml", "extra")
@@ -1614,7 +1614,7 @@ class TestBundleOverrides:
             {
                 "path_overrides": {
                     "placeframe-cuda": OVERRIDE_PATH,
-                    "placeframe-rocm": "../producer/stack/generated/compose/compose.placeframe-rocm.yaml",
+                    "placeframe-rocm": "../producer/deploy/generated/compose/compose.placeframe-rocm.yaml",
                 }
             },
         )
@@ -1637,12 +1637,12 @@ class TestBundleOverrides:
     def test_an_override_with_no_repo_root_above_it_refuses(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         consumer = tmp_path / "consumer"
         consumer.mkdir()
-        output = tmp_path / "loose" / "stack" / "generated" / "compose" / "compose.placeframe-cuda.yaml"
+        output = tmp_path / "loose" / "deploy" / "generated" / "compose" / "compose.placeframe-cuda.yaml"
         output.parent.mkdir(parents=True)
         output.write_text("services: {}\n", encoding="utf-8")
         _write_override_consumer(
             consumer,
-            {"path_overrides": {"placeframe-cuda": "../loose/stack/generated/compose/compose.placeframe-cuda.yaml"}},
+            {"path_overrides": {"placeframe-cuda": "../loose/deploy/generated/compose/compose.placeframe-cuda.yaml"}},
         )
         self._invoke_up(monkeypatch, consumer)
 
@@ -1669,7 +1669,7 @@ class TestBundleOverrides:
     ):
         consumer = tmp_path / "consumer"
         consumer.mkdir()
-        _write_producer(tmp_path, ["api"])
+        _write_producer(tmp_path, ["api"], _producer_lock(["linux/amd64"]))
         stray = tmp_path / "producer" / "compose.placeframe-cuda.yaml"
         stray.write_text(yaml.safe_dump({"services": {"api": {"image": "demo/api:1"}}}), encoding="utf-8")
         _write_override_consumer(
@@ -1681,7 +1681,7 @@ class TestBundleOverrides:
 
         assert result.exit_code != 0
         assert isinstance(result.exception, ValueError)
-        assert "stack/generated/compose/" in str(result.exception)
+        assert "producer's compose output" in str(result.exception)
 
     def test_an_override_defining_the_edge_service_refuses(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         consumer = tmp_path / "consumer"
@@ -1727,7 +1727,7 @@ class TestBundleOverrides:
         assert result.exit_code == 0, result.output
         assert spy.projects == ["demo-placeframe-cuda", "demo-extra-main", "demo"]
         assert producer.resolve().as_posix() in spy.bundle_command("demo-placeframe-cuda")
-        assert (consumer / "stack/generated/compose/compose.extra-main.yaml").resolve().as_posix() in (
+        assert (consumer / "deploy/generated/compose/compose.extra-main.yaml").resolve().as_posix() in (
             spy.bundle_command("demo-extra-main")
         )
 

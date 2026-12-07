@@ -240,7 +240,7 @@ class TestPublishComposeVerb:
         (tmp_path / "workloads" / "livekit-token" / "Dockerfile").write_text(
             "ARG ALPINE_IMAGE\nFROM ${ALPINE_IMAGE}\n", encoding="utf-8"
         )
-        score = tmp_path / "stack" / "score"
+        score = tmp_path / "deploy" / "score"
         score.mkdir(parents=True)
         (score / "livekit-token.yaml").write_text(
             "metadata:\n"
@@ -262,7 +262,7 @@ class TestPublishComposeVerb:
             encoding="utf-8",
         )
         (tmp_path / "Caddyfile").write_text("reverse_proxy {$UPSTREAM}\n", encoding="utf-8")
-        artifact = tmp_path / "stack" / "generated" / "compose" / "compose.livekit-tier.yaml"
+        artifact = tmp_path / "deploy" / "generated" / "compose" / "compose.livekit-tier.yaml"
         artifact.parent.mkdir(parents=True)
         artifact.write_text(
             "services:\n"
@@ -311,7 +311,7 @@ class TestPublishComposeVerb:
 
     def test_a_replicas_marker_label_survives_the_publish_stubs(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         self._write_tree(tmp_path)
-        artifact = tmp_path / "stack" / "generated" / "compose" / "compose.livekit-tier.yaml"
+        artifact = tmp_path / "deploy" / "generated" / "compose" / "compose.livekit-tier.yaml"
         document = yaml.safe_load(artifact.read_text(encoding="utf-8"))
         document["services"]["livekit-token"]["labels"] = {"boatyard/replicas": "${GPU_SLOTS:?err}"}
         artifact.write_text(yaml.safe_dump(document, default_flow_style=False, sort_keys=False), encoding="utf-8")
@@ -372,7 +372,7 @@ class TestBundleMode:
             "base_images": {"ALPINE_IMAGE": "alpine:3.20"},
         }
         _write_config(tmp_path, merged)
-        score = tmp_path / "stack" / "score"
+        score = tmp_path / "deploy" / "score"
         score.mkdir(parents=True)
         (score / "api.yaml").write_text("metadata:\n  name: api\ncontainers: {}\n", encoding="utf-8")
         (score / "gateway.yaml").write_text("metadata:\n  name: gateway\ncontainers: {}\n", encoding="utf-8")
@@ -384,7 +384,7 @@ class TestBundleMode:
             }),
             encoding="utf-8",
         )
-        compose_dir = tmp_path / "stack" / "generated" / "compose"
+        compose_dir = tmp_path / "deploy" / "generated" / "compose"
         compose_dir.mkdir(parents=True)
         for name in ("compose.core-cuda.yaml", "compose.core-rocm.yaml", "compose.gateway-open.yaml"):
             (compose_dir / name).write_text(SEAM_COMPOSE, encoding="utf-8")

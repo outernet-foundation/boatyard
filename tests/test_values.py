@@ -83,12 +83,12 @@ def _write_repo(
 ) -> Path:
     root = tmp_path / "consumer"
     root.mkdir()
-    score = root / "stack" / "score"
+    score = root / "deploy" / "score"
     score.mkdir(parents=True)
     (score / "api.yaml").write_text(WORKLOAD, encoding="utf-8")
     (score / "compose").mkdir()
     (score / "compose" / "services.yaml").write_text(PROVISIONER, encoding="utf-8")
-    bundle_output = root / "stack" / "generated" / "compose" / "compose.core-main.yaml"
+    bundle_output = root / "deploy" / "generated" / "compose" / "compose.core-main.yaml"
     bundle_output.parent.mkdir(parents=True)
     bundle_output.write_text(bundle, encoding="utf-8")
     base_images: dict[str, str] = {"LOKI_IMAGE": "docker.io/grafana/loki:3.0"}
@@ -385,11 +385,11 @@ def test_a_marker_lock_key_spelling_leaves_the_surface(tmp_path: Path) -> None:
 
 def test_a_key_parked_on_an_unselected_option_resolves(tmp_path: Path) -> None:
     root = _write_repo(tmp_path, _filled_values({"bundles": []}))
-    (root / "stack" / "score" / "pf.yaml").write_text("metadata:\n  name: pf\ncontainers: {}\n", encoding="utf-8")
+    (root / "deploy" / "score" / "pf.yaml").write_text("metadata:\n  name: pf\ncontainers: {}\n", encoding="utf-8")
     config = yaml.safe_load((root / "boatyard.yml").read_text(encoding="utf-8"))
     config["services"]["placeframe"] = {"options": {"cuda": {"workloads": ["pf.yaml"]}}}
     (root / "boatyard.yml").write_text(yaml.safe_dump(config), encoding="utf-8")
-    option_output = root / "stack" / "generated" / "compose" / "compose.placeframe-cuda.yaml"
+    option_output = root / "deploy" / "generated" / "compose" / "compose.placeframe-cuda.yaml"
     option_output.write_text(
         "services:\n  placeframe-cuda-pf:\n    image: demo:1\n    environment:\n      PF_SETTING: ${PF_SETTING:?err}\n",
         encoding="utf-8",
@@ -403,7 +403,9 @@ def test_a_key_parked_on_an_unselected_option_resolves(tmp_path: Path) -> None:
 
 
 def test_an_absent_override_file_refuses_at_load(tmp_path: Path) -> None:
-    values = _filled_values({"path_overrides": {"monitor": "../producer/stack/generated/compose/compose.monitor.yaml"}})
+    values = _filled_values({
+        "path_overrides": {"monitor": "../producer/deploy/generated/compose/compose.monitor.yaml"}
+    })
 
     message = _refusal(tmp_path, values)
 
@@ -411,9 +413,20 @@ def test_an_absent_override_file_refuses_at_load(tmp_path: Path) -> None:
     assert "does not exist" in message
 
 
+def test_a_path_override_naming_a_non_bundle_artifact_refuses_at_load(tmp_path: Path) -> None:
+    values = _filled_values({"path_overrides": {"monitor": "../producer/deploy/generated/compose/hand-authored.yaml"}})
+
+    message = _refusal(tmp_path, values)
+
+    assert "path_overrides.monitor" in message
+    assert "bundle output artifact" in message
+
+
 def test_an_override_demands_from_its_artifact_text(tmp_path: Path) -> None:
-    values = _filled_values({"path_overrides": {"monitor": "../producer/stack/generated/compose/compose.monitor.yaml"}})
-    override = tmp_path / "producer" / "stack" / "generated" / "compose" / "compose.monitor.yaml"
+    values = _filled_values({
+        "path_overrides": {"monitor": "../producer/deploy/generated/compose/compose.monitor.yaml"}
+    })
+    override = tmp_path / "producer" / "deploy" / "generated" / "compose" / "compose.monitor.yaml"
     override.parent.mkdir(parents=True)
     (tmp_path / "producer" / "boatyard.yml").write_text(
         yaml.safe_dump({
@@ -440,11 +453,11 @@ def test_an_override_demands_from_its_artifact_text(tmp_path: Path) -> None:
 
 def test_an_override_mints_machine_slots_under_the_producer_entry_name(tmp_path: Path) -> None:
     values = _filled_values({
-        "path_overrides": {"monitor": "../producer/stack/generated/compose/compose.monitor-tier.yaml"}
+        "path_overrides": {"monitor": "../producer/deploy/generated/compose/compose.monitor-tier.yaml"}
     })
     root = _write_repo(tmp_path, values)
     producer = tmp_path / "producer"
-    override = producer / "stack" / "generated" / "compose" / "compose.monitor-tier.yaml"
+    override = producer / "deploy" / "generated" / "compose" / "compose.monitor-tier.yaml"
     override.parent.mkdir(parents=True)
     (producer / "boatyard.yml").write_text(
         yaml.safe_dump({

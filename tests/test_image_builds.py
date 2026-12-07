@@ -29,7 +29,7 @@ def _derive(
     names = sorted(path.name for path in workloads_root.iterdir() if path.is_dir()) if workloads_root.is_dir() else []
     if declared is not None:
         names = sorted(set(names) & set(declared))
-    score = tmp_path / "stack" / "score"
+    score = tmp_path / "deploy" / "score"
     score.mkdir(parents=True, exist_ok=True)
     for name in names:
         (score / f"{name}.yaml").write_text(
@@ -67,7 +67,7 @@ def _derive(
 def _images_from_sources(tmp_path: Path, sources: dict[str, str]) -> dict[str, Image]:
     # One workload whose boatyard block declares every container=dockerfile edge directly.
     source_map = "".join(f"    {container}: {dockerfile}\n" for container, dockerfile in sources.items())
-    score = tmp_path / "stack" / "score"
+    score = tmp_path / "deploy" / "score"
     score.mkdir(parents=True, exist_ok=True)
     (score / "sourced.yaml").write_text(
         "metadata:\n"
@@ -280,7 +280,7 @@ class TestDeriveImages:
 
     def test_a_provisioner_marker_seeds_the_closure(self, tmp_path: Path) -> None:
         write_dockerfile(tmp_path, "postgres", "ARG UV_IMAGE\nFROM ${UV_IMAGE}\n")
-        score = tmp_path / "stack" / "score"
+        score = tmp_path / "deploy" / "score"
         score.mkdir(parents=True, exist_ok=True)
         (score / "gpu.yaml").write_text(
             "metadata:\n  name: gpu\ncontainers: {}\nresources:\n  db:\n    type: postgres\n"

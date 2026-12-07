@@ -65,7 +65,7 @@ class BumpHarness:
             "k8s:\n  workloads:\n    - api.yaml\n    - worker.yaml\n",
             encoding="utf-8",
         )
-        score = tmp_path / "stack" / "score"
+        score = tmp_path / "deploy" / "score"
         score.mkdir(parents=True, exist_ok=True)
         for directory in ("api", "worker"):
             source = (
@@ -147,7 +147,7 @@ def test_bump_self_skips_where_no_k8s_section(tmp_path: Path, monkeypatch: pytes
 
 def test_bump_refuses_a_dirty_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     harness = BumpHarness(monkeypatch, tmp_path)
-    harness.git.status = " M stack/score/api.yaml\n"
+    harness.git.status = " M deploy/score/api.yaml\n"
 
     with pytest.raises(ValueError, match="dirty"):
         harness.run()

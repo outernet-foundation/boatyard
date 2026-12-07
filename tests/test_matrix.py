@@ -30,7 +30,7 @@ def _write_repo(
     config: dict[str, Any] | None = None,
     axis: dict[str, list[str]] | None = None,
 ) -> None:
-    score = root / "stack" / "score"
+    score = root / "deploy" / "score"
     score.mkdir(parents=True, exist_ok=True)
     referenced: list[str] = []
     for service, text in dockerfiles.items():
