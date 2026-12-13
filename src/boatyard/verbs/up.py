@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import sys
 from collections.abc import Mapping
+from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Annotated, NamedTuple
@@ -33,6 +34,8 @@ from boatyard.yaml import Yaml
 
 # Name the gateway's Caddyfile configs key
 GATEWAY_CONFIG_NAME = "boatyard-gateway-caddyfile"
+# Compose's recreate hash covers labels but not configs content; the sha carries the Caddyfile identity into the hash
+GATEWAY_CONFIG_SHA_LABEL = "boatyard.gateway-config-sha"
 
 app = typer.Typer()
 
@@ -164,7 +167,7 @@ def _orchestrate_up(
                 ["start", *started],
             )
 
-    # If a gateway is declared, bring it up one-shot; boatyard renders carry no annotations
+    # If a gateway is declared, bring it up one-shot; boatyard renders carry no bundle annotations
     if gateway_file is not None:
         _run_compose(plan, env_file, [gateway_file], config.project_name, ["up", *pull_arguments, "-d"])
 
@@ -297,6 +300,7 @@ def render_gateway_document(plan: AssemblyPlan, auth_entries: set[str]) -> str:
     # If an auth option is selected without a public face, refuse
     if any(bundle.entry_name in auth_entries for bundle in plan.bundles) and gateway.public_face is None:
         raise ValueError("an auth option is selected; public_host is required in boatyard.values.yaml")
+    caddyfile = render_caddyfile(gateway, auth_entries)
     document: dict[str, Yaml] = {
         "name": project_name,
         "networks": {shared_network_name: {"external": True}},
@@ -306,9 +310,10 @@ def render_gateway_document(plan: AssemblyPlan, auth_entries: set[str]) -> str:
                 "configs": [{"source": GATEWAY_CONFIG_NAME, "target": "/etc/caddy/Caddyfile"}],
                 "ports": [{"target": EDGE_LISTEN_PORT, "published": gateway.port, "protocol": "tcp"}],
                 "networks": {shared_network_name: None},
+                "labels": {GATEWAY_CONFIG_SHA_LABEL: sha256(caddyfile.encode("utf-8")).hexdigest()},
             }
         },
-        "configs": {GATEWAY_CONFIG_NAME: {"content": double_dollars(render_caddyfile(gateway, auth_entries))}},
+        "configs": {GATEWAY_CONFIG_NAME: {"content": double_dollars(caddyfile)}},
     }
     return yaml.safe_dump(document, sort_keys=False, default_flow_style=False)
 

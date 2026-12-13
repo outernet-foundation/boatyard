@@ -1,4 +1,5 @@
 import re
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -393,6 +394,7 @@ class TestGatewayProject:
     ) -> None:
         spy = _up(tmp_path, monkeypatch, [{"path": "/*", "upstream": "livekit:8000"}])
 
+        caddyfile = ":8443 {\n\thandle {\n\t\treverse_proxy livekit-livekit:8000\n\t}\n}\n"
         document = _gateway_document(spy)
         assert document["name"] == "edge-demo"
         assert document["networks"] == {"edge-demo-shared": {"external": True}}
@@ -401,7 +403,27 @@ class TestGatewayProject:
             "configs": [{"source": "boatyard-gateway-caddyfile", "target": "/etc/caddy/Caddyfile"}],
             "ports": [{"target": 8443, "published": 58080, "protocol": "tcp"}],
             "networks": {"edge-demo-shared": None},
+            "labels": {"boatyard.gateway-config-sha": sha256(caddyfile.encode("utf-8")).hexdigest()},
         }
+
+    def test_the_gateway_config_sha_label_follows_the_rendered_routes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        first = _up(tmp_path, monkeypatch, [{"path": "/*", "upstream": "livekit:8000"}])
+        second = _up(
+            tmp_path,
+            monkeypatch,
+            [
+                {"path": "/livekit-token/*", "upstream": "livekit-token:8000"},
+                {"path": "/*", "upstream": "livekit:8000"},
+            ],
+        )
+
+        def sha_of(spy: UpSpy) -> str:
+            gateway = _gateway_document(spy)["services"]["boatyard-gateway"]
+            return str(gateway["labels"]["boatyard.gateway-config-sha"])
+
+        assert sha_of(first) != sha_of(second)
 
     def test_the_published_port_follows_the_values_gateway_port(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
