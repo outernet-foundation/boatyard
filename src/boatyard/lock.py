@@ -4,6 +4,7 @@ import base64
 import json
 import re
 import shlex
+from hashlib import sha256
 from typing import NamedTuple
 
 import yaml
@@ -111,6 +112,7 @@ class BundleRecords(NamedTuple):
     declared_ports: dict[str, list[tuple[int, int, str]]]
     listeners: dict[str, dict[str, int]]
     replica_markers: dict[str, str]
+    config_shas: dict[str, str]
 
 
 def relock(config: ConfigFile, *, upgrade: bool = False, check: bool = False) -> LockFile:
@@ -151,6 +153,7 @@ def relock(config: ConfigFile, *, upgrade: bool = False, check: bool = False) ->
             declared_ports=records.declared_ports,
             listeners=records.listeners,
             replica_markers=records.replica_markers,
+            config_shas=records.config_shas,
         )
 
     # Refuse committed entries for local base_images keys
@@ -269,12 +272,14 @@ def extract_bundle_records(texts: list[str]) -> BundleRecords:
     container_names: set[str] = set()
     held_services: set[str] = set()
     declared_ports: dict[str, list[tuple[int, int, str]]] = {}
+    config_shas: dict[str, str] = {}
     stanzas: list[tuple[str, Yaml, dict[str, str]]] = []
     for text in texts:
         document = yaml.safe_load(text)
         service_map = document.get("services") if is_mapping(document) else None
         if not is_mapping(service_map):
             continue
+        configs_map = document.get("configs") if is_mapping(document) else None
         for service_name, stanza in service_map.items():
             if service_name not in services:
                 services.append(service_name)
@@ -284,6 +289,7 @@ def extract_bundle_records(texts: list[str]) -> BundleRecords:
             if "container_name" in stanza:
                 container_names.add(service_name)
             _collect_declared_ports(declared_ports, service_name, stanza.get("ports"))
+            _collect_config_shas(config_shas, service_name, stanza.get("configs"), configs_map)
             stanzas.append((service_name, stanza, stanza_annotations(stanza)))
 
     # Read the routes and ports from the interchange labels
@@ -364,6 +370,7 @@ def extract_bundle_records(texts: list[str]) -> BundleRecords:
         declared_ports=declared_ports,
         listeners=listeners,
         replica_markers=replica_markers,
+        config_shas=config_shas,
     )
 
 
@@ -394,6 +401,27 @@ def _collect_declared_ports(
         record = _declared_port_record(entry)
         if record is not None:
             declared_ports.setdefault(service_name, []).append(record)
+
+
+def _collect_config_shas(collected: dict[str, str], service_name: str, references: Yaml, configs_map: Yaml) -> None:
+    if not is_list(references) or not is_mapping(configs_map):
+        return
+    # The sha covers each referenced config's source, target, and content; the override
+    # label carries it into compose's recreate hash, which configs content alone never enters
+    parts: list[str] = []
+    for reference in references:
+        if isinstance(reference, str):
+            reference = {"source": reference}
+        if not is_mapping(reference):
+            continue
+        source = str(reference.get("source", ""))
+        target = str(reference.get("target", source))
+        definition = configs_map.get(source)
+        if not is_mapping(definition) or not isinstance(definition.get("content"), str):
+            continue
+        parts.append(f"{source} {target}\n{definition['content']}")
+    if parts:
+        collected[service_name] = sha256("\0".join(sorted(parts)).encode("utf-8")).hexdigest()
 
 
 def _declared_port_record(entry: Yaml) -> tuple[int, int, str] | None:

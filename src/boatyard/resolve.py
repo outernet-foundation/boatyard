@@ -53,6 +53,7 @@ class BundleProject(NamedTuple):
     declared_ports: dict[str, list[tuple[int, int, str]]]
     listeners: dict[str, dict[str, int]]
     replica_markers: dict[str, str]
+    config_shas: dict[str, str]
 
 
 class PublicFace(NamedTuple):
@@ -187,6 +188,7 @@ def resolve(config: ConfigFile, lock: LockFile, values: ValuesFile) -> AssemblyP
             adopted_declared_ports = dict(locked.declared_ports)
             adopted_listeners = dict(locked.listeners)
             adopted_replica_markers = dict(locked.replica_markers)
+            adopted_config_shas = dict(locked.config_shas)
             bundle_path = None
             pinned_reference = locked.reference
         else:
@@ -200,6 +202,7 @@ def resolve(config: ConfigFile, lock: LockFile, values: ValuesFile) -> AssemblyP
             adopted_declared_ports = records.declared_ports
             adopted_listeners = records.listeners
             adopted_replica_markers = records.replica_markers
+            adopted_config_shas = records.config_shas
             bundle_path = paths[name]
             pinned_reference = None
 
@@ -223,6 +226,7 @@ def resolve(config: ConfigFile, lock: LockFile, values: ValuesFile) -> AssemblyP
                 declared_ports=adopted_declared_ports,
                 listeners=adopted_listeners,
                 replica_markers=adopted_replica_markers,
+                config_shas=adopted_config_shas,
             )
         )
 

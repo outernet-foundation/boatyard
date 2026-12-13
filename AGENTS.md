@@ -40,6 +40,7 @@ Design intent and silent-failure traps, one fact per bullet.
   ambient shell fills nothing. `up` requires it; `down` and score generation run without it.
 - `down` reads config only and derives every candidate project name from the config's full
   entry set plus the bare project name, removing the shared network last.
+- Compose's recreate hash ignores `configs:` content, so a config-only bundle change never recreates its consumer. Lock extraction hashes each service's consumed configs (source, target, content), and the override document stamps the sha as a `boatyard.config-sha` label so the change recreates; the gateway's Caddyfile carries the same pattern as `boatyard.gateway-config-sha`.
 - The `boatyard-gateway` service does no token validation; re-protection is a bundle-shipped
   oauth2-proxy sidecar treaty.
 - `listeners:` is a workload's one port inventory — `name: port`, or `{port: <int>,
