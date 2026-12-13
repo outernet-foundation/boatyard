@@ -361,6 +361,24 @@ class TestPublicFaceMinting:
         assert plan.env["PUBLIC_PORT"] == "80"
         assert plan.env["PUBLIC_URL"] == "http://example.dev"
 
+    def test_an_https_face_without_a_port_takes_443_behind_a_gateway(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        plan = _resolve_tree(tmp_path, monkeypatch, public_host="example.dev", values_extra={"public_scheme": "https"})
+
+        assert plan.gateway is not None
+        assert plan.env["PUBLIC_PORT"] == "443"
+        assert plan.env["PUBLIC_URL"] == "https://example.dev"
+
+    def test_an_http_face_without_a_port_takes_the_gateway_port(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        plan = _resolve_tree(tmp_path, monkeypatch, public_host="example.dev")
+
+        assert plan.gateway is not None
+        assert plan.env["PUBLIC_PORT"] == "58080"
+        assert plan.env["PUBLIC_URL"] == "http://example.dev:58080"
+
     def test_the_minted_slots_refuse_as_hand_set_keys(self, tmp_path: Path) -> None:
         for name in ("PUBLIC_HOST", "PUBLIC_SCHEME", "PUBLIC_PORT", "PUBLIC_URL_PATH", "PUBLIC_URL", "EDGE_BASE_URL"):
             document = {"values": {name: "x"}}
