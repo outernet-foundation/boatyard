@@ -1581,3 +1581,47 @@ class TestPairedLoad:
                 "ALPINE_IMAGE": _barrier_entry(["linux/amd64"]),
             },
         }
+
+
+def test_extract_bundle_records_hashes_consumed_config_content() -> None:
+    from boatyard.lock import extract_bundle_records
+
+    text = (
+        "services:\n"
+        "  loki:\n"
+        "    image: grafana/loki:3.5.0\n"
+        "    configs:\n"
+        "      - source: config.yaml\n"
+        "        target: /etc/loki/config.yaml\n"
+        "configs:\n"
+        "  config.yaml:\n"
+        "    content: |\n"
+        "      auth_enabled: true\n"
+    )
+
+    records = extract_bundle_records([text])
+    changed = extract_bundle_records([text.replace("true", "false")])
+
+    assert set(records.config_shas) == {"loki"}
+    assert changed.config_shas["loki"] != records.config_shas["loki"]
+
+
+def test_extract_bundle_records_skips_configs_without_content() -> None:
+    from boatyard.lock import extract_bundle_records
+
+    text = (
+        "services:\n"
+        "  api:\n"
+        "    image: demo/api:1\n"
+        "    configs:\n"
+        "      - config.yaml\n"
+        "  other:\n"
+        "    image: demo/other:1\n"
+        "configs:\n"
+        "  config.yaml:\n"
+        "    file: ./config.yaml\n"
+    )
+
+    records = extract_bundle_records([text])
+
+    assert records.config_shas == {}

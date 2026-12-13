@@ -36,6 +36,8 @@ from boatyard.yaml import Yaml
 GATEWAY_CONFIG_NAME = "boatyard-gateway-caddyfile"
 # Compose's recreate hash covers labels but not configs content; the sha carries the Caddyfile identity into the hash
 GATEWAY_CONFIG_SHA_LABEL = "boatyard.gateway-config-sha"
+# The same trap for bundle services: the override carries each service's configs sha as a label
+CONFIG_SHA_LABEL = "boatyard.config-sha"
 
 app = typer.Typer()
 
@@ -246,6 +248,10 @@ def render_override_document(
         if marker is not None:
             lines.append("    deploy:")
             lines.append(f"      replicas: {resolve_replica_marker(marker, env)}")
+        config_sha = bundle.config_shas.get(service_name)
+        if config_sha is not None:
+            lines.append("    labels:")
+            lines.append(f"      {CONFIG_SHA_LABEL}: {config_sha}")
         if service_name in bundle.container_names:
             lines.append("    container_name: !reset null")
     return "\n".join(lines) + "\n"
