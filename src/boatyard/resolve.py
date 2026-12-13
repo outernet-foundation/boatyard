@@ -389,9 +389,10 @@ def _public_face(config: ConfigFile, values: ValuesFile) -> PublicFace | None:
     effective_gateway = values.gateway_port if values.gateway_port is not None else config.gateway_port
     port = values.public_port
 
-    # If no port is set, take the gateway port or the scheme default
+    # An https face is never the cleartext gateway itself, so it takes the scheme default;
+    # an http face may be the gateway in direct mode, so it takes the gateway port
     if port is None:
-        port = effective_gateway if effective_gateway is not None else (443 if scheme == "https" else 80)
+        port = 443 if scheme == "https" else effective_gateway if effective_gateway is not None else 80
     return PublicFace(
         host=values.public_host,
         scheme=scheme,

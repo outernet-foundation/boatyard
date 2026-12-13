@@ -1,4 +1,5 @@
 import re
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -360,6 +361,24 @@ class TestPublicFaceMinting:
         assert plan.env["PUBLIC_PORT"] == "80"
         assert plan.env["PUBLIC_URL"] == "http://example.dev"
 
+    def test_an_https_face_without_a_port_takes_443_behind_a_gateway(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        plan = _resolve_tree(tmp_path, monkeypatch, public_host="example.dev", values_extra={"public_scheme": "https"})
+
+        assert plan.gateway is not None
+        assert plan.env["PUBLIC_PORT"] == "443"
+        assert plan.env["PUBLIC_URL"] == "https://example.dev"
+
+    def test_an_http_face_without_a_port_takes_the_gateway_port(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        plan = _resolve_tree(tmp_path, monkeypatch, public_host="example.dev")
+
+        assert plan.gateway is not None
+        assert plan.env["PUBLIC_PORT"] == "58080"
+        assert plan.env["PUBLIC_URL"] == "http://example.dev:58080"
+
     def test_the_minted_slots_refuse_as_hand_set_keys(self, tmp_path: Path) -> None:
         for name in ("PUBLIC_HOST", "PUBLIC_SCHEME", "PUBLIC_PORT", "PUBLIC_URL_PATH", "PUBLIC_URL", "EDGE_BASE_URL"):
             document = {"values": {name: "x"}}
@@ -393,6 +412,7 @@ class TestGatewayProject:
     ) -> None:
         spy = _up(tmp_path, monkeypatch, [{"path": "/*", "upstream": "livekit:8000"}])
 
+        caddyfile = ":8443 {\n\thandle {\n\t\treverse_proxy livekit-livekit:8000\n\t}\n}\n"
         document = _gateway_document(spy)
         assert document["name"] == "edge-demo"
         assert document["networks"] == {"edge-demo-shared": {"external": True}}
@@ -401,7 +421,27 @@ class TestGatewayProject:
             "configs": [{"source": "boatyard-gateway-caddyfile", "target": "/etc/caddy/Caddyfile"}],
             "ports": [{"target": 8443, "published": 58080, "protocol": "tcp"}],
             "networks": {"edge-demo-shared": None},
+            "labels": {"boatyard.gateway-config-sha": sha256(caddyfile.encode("utf-8")).hexdigest()},
         }
+
+    def test_the_gateway_config_sha_label_follows_the_rendered_routes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        first = _up(tmp_path, monkeypatch, [{"path": "/*", "upstream": "livekit:8000"}])
+        second = _up(
+            tmp_path,
+            monkeypatch,
+            [
+                {"path": "/livekit-token/*", "upstream": "livekit-token:8000"},
+                {"path": "/*", "upstream": "livekit:8000"},
+            ],
+        )
+
+        def sha_of(spy: UpSpy) -> str:
+            gateway = _gateway_document(spy)["services"]["boatyard-gateway"]
+            return str(gateway["labels"]["boatyard.gateway-config-sha"])
+
+        assert sha_of(first) != sha_of(second)
 
     def test_the_published_port_follows_the_values_gateway_port(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
